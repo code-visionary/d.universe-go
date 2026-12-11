@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify & Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Validate SemVer tag and core.Version alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Tag '${TAG_NAME}' is not valid SemVer (expected vX.Y.Z or vX.Y.Z-prerelease)"
+            exit 1
+          fi
+          expected_ver="${TAG_NAME#v}"
+          if ! grep -Fq "const Version = \"${expected_ver}\"" core/version.go; then
+            echo "::error::core/version.go must match release tag ${TAG_NAME} (expected const Version = \"${expected_ver}\")"
+            exit 1
+          fi
+
+      - name: Run full verification suite
+        run: make check
+
+      - name: Create GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          prerelease_flag=()
+          if [[ "${TAG_NAME}" == *-* ]]; then
+            prerelease_flag=(--prerelease)
+          fi
+          gh release create "${TAG_NAME}" \
+            --verify-tag \
+            --generate-notes \
+            "${prerelease_flag[@]}"
+
+      - name: Warm Go Module Proxy (pkg.go.dev)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Non-blocking warm-up so pkg.go.dev indexes the new release promptly.
+          curl -fsSL --path-as-is --connect-timeout 10 --max-time 30 \
+            "https://proxy.golang.org/github.com/code-visionary/d.universe-go/@v/${TAG_NAME}.info" \
+            || echo "::warning::proxy.golang.org warm-up returned non-2xx; pkg.go.dev will index on first fetch."

@@ -37,8 +37,11 @@ jobs:
       - name: Go vet
         run: make vet
 
-      - name: Go test (-race)
+      - name: Go test (-race, incl. 122/122 coverage & webhook vectors)
         run: make test
+
+      - name: Build runnable examples
+        run: make build-examples
 
       - name: Verify generated files are fresh
         run: make check-generated

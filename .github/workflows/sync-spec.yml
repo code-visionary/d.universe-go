@@ -1,0 +1,131 @@
+name: Sync d. Universe Spec
+
+on:
+  repository_dispatch:
+    types:
+      - universe-spec-updated
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref or SHA in code-visionary/dapp-api to sync from (default: main)"
+        required: false
+        default: "main"
+        type: string
+
+concurrency:
+  group: sync-spec
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync OpenAPI & Webhooks Contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DISPATCH_SHA: ${{ github.event.client_payload.sha }}
+      INPUT_REF: ${{ inputs.ref }}
+      DAPP_API_TOKEN: ${{ secrets.DAPP_API_READ_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Sync spec contracts and regenerate Go code
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          spec_ref="${DISPATCH_SHA:-${INPUT_REF:-main}}"
+          if [[ -z "${spec_ref}" ]]; then
+            spec_ref="main"
+          fi
+          if [[ ! "${spec_ref}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${spec_ref}" == *".."* ]] || [[ "${spec_ref}" == *"//"* ]]; then
+            echo "::error::Invalid spec ref '${spec_ref}'"
+            exit 1
+          fi
+          echo "SPEC_REF=${spec_ref}" >> "${GITHUB_ENV}"
+
+          make sync-spec SPEC_REF="${spec_ref}"
+
+      - name: Detect changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- spec/ api/types_gen.go webhooks/events_gen.go; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "No spec or generated code changes detected."
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            git status --short
+          fi
+
+      - name: Commit synced contracts and regenerated code
+        if: steps.changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="chore/sync-universe-spec"
+          short_ref="${SPEC_REF:0:12}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "${branch}"
+          git add spec/dapp-api-universe.yml spec/dapp-api-universe-webhooks.json api/types_gen.go webhooks/events_gen.go
+          git commit -m "chore(spec): sync d. Universe OpenAPI and webhooks contracts (${short_ref})"
+
+      - name: Run full verification suite
+        id: verify
+        if: steps.changes.outputs.changed == 'true'
+        continue-on-error: true
+        run: make check
+
+      - name: Push branch and open or update sync pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="chore/sync-universe-spec"
+          short_ref="${SPEC_REF:0:12}"
+
+          git push --force-with-lease origin "${branch}"
+
+          status_note="All local verification checks (\`make check\`) passed."
+          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
+            status_note="Verification (\`make check\`) failed — new or renamed OpenAPI operations likely require wiring in \`api/\` before merge."
+          fi
+
+          pr_body="Automated sync triggered by \`universe-spec-updated\` from \`code-visionary/dapp-api\` (\`${SPEC_REF}\`). Regenerated \`api/types_gen.go\` and \`webhooks/events_gen.go\`. ${status_note}"
+
+          existing=$(gh pr list --head "${branch}" --base main --state open --json number -q '.[0].number // empty')
+          if [[ -z "${existing}" ]]; then
+            gh pr create \
+              --base main \
+              --head "${branch}" \
+              --title "chore(spec): sync d. Universe contracts (${short_ref})" \
+              --body "${pr_body}"
+          else
+            gh pr edit "${existing}" --body "${pr_body}"
+            echo "Updated existing sync PR #${existing}."
+          fi
+
+      - name: Enforce verification result
+        if: steps.changes.outputs.changed == 'true' && steps.verify.outcome != 'success'
+        run: |
+          echo "::error::Spec sync PR was opened/updated, but make check failed (likely new or modified OpenAPI operations require api/ service updates)."
+          exit 1
