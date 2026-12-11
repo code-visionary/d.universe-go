@@ -107,7 +107,7 @@ func TestIterateMultiPageEarlyBreakAndErrors(t *testing.T) {
 			t.Fatalf("expected context.Canceled, got %v", err)
 		}
 		if called {
-			t.Errorf("fetchPage should not be called when ctx is already cancelled")
+			t.Errorf("fetchPage should not be called when ctx is already canceled")
 		}
 	})
 

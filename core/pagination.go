@@ -19,7 +19,7 @@ type PageFetcher[T any] func(ctx context.Context, offset int) (Page[T], error)
 
 // Iterate lazily walks all pages returned by fetchPage as a Go 1.23+ iter.Seq2.
 // Iteration stops immediately when the caller breaks out of range, when ctx is
-// cancelled, when fetchPage returns an error, or when HasMore is false.
+// canceled, when fetchPage returns an error, or when HasMore is false.
 func Iterate[T any](ctx context.Context, fetchPage PageFetcher[T]) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		var zero T
