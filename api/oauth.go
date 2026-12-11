@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,6 +30,21 @@ func (r IssueOAuthTokenRequest) String() string {
 		r.GrantType, r.ClientID, r.Scope)
 }
 
+// GoString redacts ClientSecret for %#v formatting.
+func (r IssueOAuthTokenRequest) GoString() string {
+	return r.String()
+}
+
+// LogValue redacts ClientSecret for structured slog logging.
+func (r IssueOAuthTokenRequest) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("grant_type", r.GrantType),
+		slog.String("client_id", r.ClientID),
+		slog.String("scope", r.Scope),
+		slog.String("client_secret", "[REDACTED]"),
+	)
+}
+
 // OAuthTokenResponse is the RFC 6749 response returned by POST /oauth/token.
 type OAuthTokenResponse struct {
 	AccessToken string `json:"access_token"`
@@ -41,6 +57,21 @@ type OAuthTokenResponse struct {
 func (r OAuthTokenResponse) String() string {
 	return fmt.Sprintf("OAuthTokenResponse{TokenType:%q, ExpiresIn:%d, Scope:%q, AccessToken:[REDACTED]}",
 		r.TokenType, r.ExpiresIn, r.Scope)
+}
+
+// GoString redacts AccessToken for %#v formatting.
+func (r OAuthTokenResponse) GoString() string {
+	return r.String()
+}
+
+// LogValue redacts AccessToken for structured slog logging.
+func (r OAuthTokenResponse) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("token_type", r.TokenType),
+		slog.Int64("expires_in", r.ExpiresIn),
+		slog.String("scope", r.Scope),
+		slog.String("access_token", "[REDACTED]"),
+	)
 }
 
 // IssueToken exchanges Integration client credentials for a short-lived EdDSA JWT

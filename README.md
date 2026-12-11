@@ -50,7 +50,7 @@ func main() {
 		os.Getenv("DUNIVERSE_CLIENT_ID"),
 		os.Getenv("DUNIVERSE_CLIENT_SECRET"),
 		core.WithEnvironment(core.EnvProduction), // or core.EnvStaging / core.WithBaseURL(...)
-		core.WithScopes("read:orders", "write:stock"),
+		core.WithScopes("read:orders", "update:stock"),
 	)
 
 	ctx := context.Background()
@@ -128,7 +128,7 @@ func handleWebhook(secret string) http.HandlerFunc {
 ### 4. Typed error handling & raw escape hatch
 
 ```go
-order, err := client.Orders.Get(ctx, orderID, &api.GetOrderParams{Include: []string{"customer"}})
+order, err := client.Orders.Get(ctx, orderID, &api.GetOrderParams{Include: []string{"status_history"}})
 if errors.Is(err, core.ErrNotFound) {
 	// Sentinel matching works for ErrUnauthorized, ErrForbidden, ErrNotFound,
 	// ErrValidation, ErrConflict, ErrRateLimited, and ErrServer.
@@ -156,7 +156,7 @@ Functional options: `WithEnvironment`, `WithBaseURL`, `WithHTTPClient`, `WithMax
 - `client.Orders` (6 ops + `All`)
 - `client.Stock` (6 ops + `AllLowStock`, `AllMovements`)
 - `client.ExternalRefs` (4 ops + `All`)
-- `client.Catalog` (60 ops across `Categories`, `ContentCategories`, `Properties`, `Templates`, `OrgUnits`, `Units`, `UnitFulfillmentSettings`, `Variants`, `Prices`, and `Media` including 3-step presigned `UploadFile` and multipart uploads)
+- `client.Catalog` (60 ops across `Categories`, `ContentCategories`, `Properties`, `Templates`, `OrgUnits`, `Units`, `UnitFulfillmentSettings`, `Variants`, `Prices`, and `Media` including 3-step presigned `UploadFile` and `UploadBytes`)
 - `client.Fulfillments` (13 ops + `All`, `AllRescheduleSlots`)
 - `client.Agendas` (5 ops + `AllForHub`)
 - `client.Hubs` (3 ops + `All`)

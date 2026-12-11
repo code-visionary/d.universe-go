@@ -62,14 +62,13 @@ func (s *FinanceService) ListStatement(ctx context.Context, hubID string, params
 
 // AllStatement returns a lazy Go 1.23 iterator over hub financial statement lines.
 func (s *FinanceService) AllStatement(ctx context.Context, hubID string, params *ListStatementParams) iter.Seq2[AdminHubStatementLine, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminHubStatementLine], error) {
-		p := ListStatementParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListStatement(ctx, hubID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListStatementParams) int { return p.Offset },
+		func(p *ListStatementParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListStatementParams) (core.Page[AdminHubStatementLine], error) {
+			return s.ListStatement(ctx, hubID, p)
+		},
+	)
 }
 
 // ExportStatementCSV downloads the hub financial statement as raw CSV bytes

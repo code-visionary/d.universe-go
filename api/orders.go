@@ -79,14 +79,11 @@ func (s *OrdersService) List(ctx context.Context, params *ListOrdersParams) (cor
 
 // All returns a lazy Go 1.23 iterator over all orders matching params.
 func (s *OrdersService) All(ctx context.Context, params *ListOrdersParams) iter.Seq2[AdminOrder, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminOrder], error) {
-		p := ListOrdersParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListOrdersParams) int { return p.Offset },
+		func(p *ListOrdersParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Get fetches a single order by ID (GET /api/v1/orders/{id}, GetAdminOrder).

@@ -136,8 +136,8 @@ func matchSpecTemplate(reqPath string, templates []string) (string, bool) {
 func TestOpenAPI122OperationCoverage(t *testing.T) {
 	specPath := filepath.Join("..", "spec", "dapp-api-universe.yml")
 	specOps := parseSpecOperations(t, specPath)
-	if len(specOps) != 122 {
-		t.Fatalf("expected 122 operations in spec/dapp-api-universe.yml, parsed %d", len(specOps))
+	if len(specOps) == 0 {
+		t.Fatalf("parsed 0 operations from %s", specPath)
 	}
 
 	templatesByMethod := make(map[string][]string)
@@ -154,6 +154,7 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 	var mu sync.Mutex
 	covered := make(map[string]int, len(specOps))
 	var unmatched []string
+	var explicitOAuthIssueTokenHit bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tmpl, ok := matchSpecTemplate(r.URL.Path, templatesByMethod[r.Method])
@@ -168,6 +169,12 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 		// Return appropriate valid JSON/CSV payloads per endpoint shape.
 		switch {
 		case r.URL.Path == "/oauth/token":
+			_ = r.ParseForm()
+			if r.PostForm.Get("client_id") == "explicit_oauth_issue_token" {
+				mu.Lock()
+				explicitOAuthIssueTokenHit = true
+				mu.Unlock()
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"access_token": "tok_coverage",
@@ -209,13 +216,13 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 	// 1. OAuth 2.0 (2 ops)
 	_, err := client.OAuth.GetJWKS(ctx)
 	mustOK("OAuth.GetJWKS", err)
-	_, err = client.OAuth.IssueToken(ctx, api.IssueOAuthTokenRequest{ClientID: "cid", ClientSecret: "csec"})
+	_, err = client.OAuth.IssueToken(ctx, api.IssueOAuthTokenRequest{ClientID: "explicit_oauth_issue_token", ClientSecret: "csec"})
 	mustOK("OAuth.IssueToken", err)
 
 	// 2. Orders (6 ops)
 	_, err = client.Orders.List(ctx, &api.ListOrdersParams{Limit: 10})
 	mustOK("Orders.List", err)
-	_, err = client.Orders.Get(ctx, "ord-1", &api.GetOrderParams{Include: []string{"customer"}})
+	_, err = client.Orders.Get(ctx, "ord-1", &api.GetOrderParams{Include: []string{"status_history"}})
 	mustOK("Orders.Get", err)
 	_, err = client.Orders.Acknowledge(ctx, "ord-1")
 	mustOK("Orders.Acknowledge", err)
@@ -503,7 +510,11 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 		t.Fatalf("missing %d/%d OpenAPI operations in api client:\n%s", len(missing), len(expectedOps), strings.Join(missing, "\n"))
 	}
 
-	if len(covered) != 122 {
-		t.Fatalf("covered %d operations, want 122", len(covered))
+	if !explicitOAuthIssueTokenHit {
+		t.Fatal("OAuth.IssueToken explicit call was not recorded on POST /oauth/token")
+	}
+
+	if len(covered) != len(expectedOps) {
+		t.Fatalf("covered %d operations, want %d", len(covered), len(expectedOps))
 	}
 }

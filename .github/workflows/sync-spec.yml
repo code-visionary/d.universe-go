@@ -51,7 +51,7 @@ jobs:
           if [[ -z "${spec_ref}" ]]; then
             spec_ref="main"
           fi
-          if [[ ! "${spec_ref}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+          if [[ ! "${spec_ref}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${spec_ref}" == *".."* ]] || [[ "${spec_ref}" == *"//"* ]]; then
             echo "::error::Invalid spec ref '${spec_ref}'"
             exit 1
           fi
@@ -72,11 +72,7 @@ jobs:
             git status --short
           fi
 
-      - name: Run full verification suite
-        if: steps.changes.outputs.changed == 'true'
-        run: make check
-
-      - name: Open or update sync pull request
+      - name: Commit synced contracts and regenerated code
         if: steps.changes.outputs.changed == 'true'
         shell: bash
         run: |
@@ -90,7 +86,31 @@ jobs:
           git checkout -B "${branch}"
           git add spec/dapp-api-universe.yml spec/dapp-api-universe-webhooks.json api/types_gen.go webhooks/events_gen.go
           git commit -m "chore(spec): sync d. Universe OpenAPI and webhooks contracts (${short_ref})"
+
+      - name: Run full verification suite
+        id: verify
+        if: steps.changes.outputs.changed == 'true'
+        continue-on-error: true
+        run: make check
+
+      - name: Push branch and open or update sync pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="chore/sync-universe-spec"
+          short_ref="${SPEC_REF:0:12}"
+
           git push --force-with-lease origin "${branch}"
+
+          status_note="All local verification checks (\`make check\`) passed."
+          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
+            status_note="Verification (\`make check\`) failed — new or renamed OpenAPI operations likely require wiring in \`api/\` before merge."
+          fi
+
+          pr_body="Automated sync triggered by \`universe-spec-updated\` from \`code-visionary/dapp-api\` (\`${SPEC_REF}\`). Regenerated \`api/types_gen.go\` and \`webhooks/events_gen.go\`. ${status_note}"
 
           existing=$(gh pr list --head "${branch}" --base main --state open --json number -q '.[0].number // empty')
           if [[ -z "${existing}" ]]; then
@@ -98,7 +118,14 @@ jobs:
               --base main \
               --head "${branch}" \
               --title "chore(spec): sync d. Universe contracts (${short_ref})" \
-              --body "Automated sync triggered by \`universe-spec-updated\` from \`code-visionary/dapp-api\` (\`${SPEC_REF}\`). Regenerated \`api/types_gen.go\` and \`webhooks/events_gen.go\` and verified \`make check\`."
+              --body "${pr_body}"
           else
+            gh pr edit "${existing}" --body "${pr_body}"
             echo "Updated existing sync PR #${existing}."
           fi
+
+      - name: Enforce verification result
+        if: steps.changes.outputs.changed == 'true' && steps.verify.outcome != 'success'
+        run: |
+          echo "::error::Spec sync PR was opened/updated, but make check failed (likely new or modified OpenAPI operations require api/ service updates)."
+          exit 1

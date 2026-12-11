@@ -36,13 +36,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Tag '${TAG_NAME}' is not valid SemVer (expected vX.Y.Z)"
+          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Tag '${TAG_NAME}' is not valid SemVer (expected vX.Y.Z or vX.Y.Z-prerelease)"
             exit 1
           fi
           expected_ver="${TAG_NAME#v}"
           if ! grep -Fq "const Version = \"${expected_ver}\"" core/version.go; then
-            echo "::warning::core/version.go does not match tag ${TAG_NAME} (expected Version = \"${expected_ver}\")"
+            echo "::error::core/version.go must match release tag ${TAG_NAME} (expected const Version = \"${expected_ver}\")"
+            exit 1
           fi
 
       - name: Run full verification suite
@@ -66,6 +67,6 @@ jobs:
         run: |
           set -euo pipefail
           # Non-blocking warm-up so pkg.go.dev indexes the new release promptly.
-          curl -fsSL --connect-timeout 10 --max-time 30 \
+          curl -fsSL --path-as-is --connect-timeout 10 --max-time 30 \
             "https://proxy.golang.org/github.com/code-visionary/d.universe-go/@v/${TAG_NAME}.info" \
             || echo "::warning::proxy.golang.org warm-up returned non-2xx; pkg.go.dev will index on first fetch."

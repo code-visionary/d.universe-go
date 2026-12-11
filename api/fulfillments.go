@@ -93,14 +93,11 @@ func (s *FulfillmentsService) List(ctx context.Context, params *ListFulfillments
 
 // All returns a lazy Go 1.23 iterator over fulfillments matching params.
 func (s *FulfillmentsService) All(ctx context.Context, params *ListFulfillmentsParams) iter.Seq2[AdminFulfillment, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminFulfillment], error) {
-		p := ListFulfillmentsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListFulfillmentsParams) int { return p.Offset },
+		func(p *ListFulfillmentsParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // GetCurrentByAssignee fetches the delivery currently on the way for an assignee
@@ -222,14 +219,13 @@ func (s *FulfillmentsService) FindRescheduleSlots(ctx context.Context, id string
 
 // AllRescheduleSlots returns a lazy Go 1.23 iterator over reschedule slots for a delivery.
 func (s *FulfillmentsService) AllRescheduleSlots(ctx context.Context, id string, params *FindRescheduleSlotsParams) iter.Seq2[AdminFulfillmentSlot, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminFulfillmentSlot], error) {
-		p := FindRescheduleSlotsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.FindRescheduleSlots(ctx, id, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p FindRescheduleSlotsParams) int { return p.Offset },
+		func(p *FindRescheduleSlotsParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *FindRescheduleSlotsParams) (core.Page[AdminFulfillmentSlot], error) {
+			return s.FindRescheduleSlots(ctx, id, p)
+		},
+	)
 }
 
 // RescheduleBooking moves a confirmed booking to a new start time

@@ -16,7 +16,7 @@ func main() {
 		os.Getenv("DUNIVERSE_CLIENT_ID"),
 		os.Getenv("DUNIVERSE_CLIENT_SECRET"),
 		core.WithEnvironment(core.EnvStaging),
-		core.WithScopes("write:stock"),
+		core.WithScopes("update:stock"),
 	)
 
 	variantID := os.Getenv("DUNIVERSE_VARIANT_ID")

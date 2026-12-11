@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/code-visionary/d.universe-go/core"
 )
@@ -55,14 +58,11 @@ func (s *VariantsService) List(ctx context.Context, params *ListVariantsParams) 
 
 // All returns a lazy Go 1.23 iterator over variants.
 func (s *VariantsService) All(ctx context.Context, params *ListVariantsParams) iter.Seq2[AdminVariant, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminVariant], error) {
-		p := ListVariantsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListVariantsParams) int { return p.Offset },
+		func(p *ListVariantsParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Create creates a variant (POST /api/v1/variants, CreateAdminVariant).
@@ -161,14 +161,11 @@ func (s *PricesService) List(ctx context.Context, params *ListPricesParams) (cor
 
 // All returns a lazy Go 1.23 iterator over prices.
 func (s *PricesService) All(ctx context.Context, params *ListPricesParams) iter.Seq2[AdminPrice, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminPrice], error) {
-		p := ListPricesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListPricesParams) int { return p.Offset },
+		func(p *ListPricesParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Create creates a price (POST /api/v1/prices, CreateAdminPrice).
@@ -291,14 +288,13 @@ func (s *MediaService) ListForEntity(ctx context.Context, entityType, entityID s
 
 // AllForEntity returns a lazy Go 1.23 iterator over media for a single entity.
 func (s *MediaService) AllForEntity(ctx context.Context, entityType, entityID string, params *ListEntityMediaParams) iter.Seq2[AdminMedia, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminMedia], error) {
-		p := ListEntityMediaParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListForEntity(ctx, entityType, entityID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListEntityMediaParams) int { return p.Offset },
+		func(p *ListEntityMediaParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListEntityMediaParams) (core.Page[AdminMedia], error) {
+			return s.ListForEntity(ctx, entityType, entityID, p)
+		},
+	)
 }
 
 // BulkDeleteForEntity deletes all media associated with an entity
@@ -364,6 +360,9 @@ func (s *MediaService) Reorder(ctx context.Context, entityType, entityID string,
 	idSeg, err := pathSeg("entityID", entityID)
 	if err != nil {
 		return err
+	}
+	if items == nil {
+		items = []ReorderMediaItem{}
 	}
 	return doEmpty(ctx, s.client, core.Request{
 		Method: http.MethodPut,
@@ -436,6 +435,12 @@ func (s *MediaService) Update(ctx context.Context, id string, req UpdateAdminMed
 // UploadBytes transfers raw file bytes directly to the presigned storage URL returned
 // by CreateUpload or CreateUploadsBatch, carrying all required upload headers verbatim.
 func (s *MediaService) UploadBytes(ctx context.Context, upload AdminMediaUpload, content []byte) error {
+	rawURL := strings.TrimSpace(upload.UploadURL)
+	parsed, err := url.Parse(rawURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("%w: upload_url must be an absolute http(s) URL", ErrInvalidArgument)
+	}
+
 	headers := make(http.Header, len(upload.Headers))
 	var ct string
 	for k, v := range upload.Headers {
@@ -444,17 +449,21 @@ func (s *MediaService) UploadBytes(ctx context.Context, upload AdminMediaUpload,
 		}
 		headers.Set(k, v)
 	}
-	method := upload.Method
+	method := strings.TrimSpace(upload.Method)
 	if method == "" {
 		method = http.MethodPut
 	}
+	accept := headers.Get("Accept")
+	if accept == "" {
+		accept = "*/*"
+	}
 	return doEmpty(ctx, s.client, core.Request{
 		Method:          method,
-		Path:            upload.UploadURL,
+		Path:            rawURL,
 		Headers:         headers,
 		Body:            content,
 		ContentType:     ct,
-		Accept:          "*/*",
+		Accept:          accept,
 		Unauthenticated: true,
 	})
 }
@@ -486,23 +495,5 @@ func (s *MediaService) UploadFile(ctx context.Context, entityType, entityID stri
 		IsPrimary:    params.IsPrimary,
 		Tags:         params.Tags,
 		CTA:          params.CTA,
-	})
-}
-
-// UploadMultipart sends a multipart/form-data payload to POST /api/v1/media/entity/{entityType}/{entityId}
-// using core.MultipartBody.
-func (s *MediaService) UploadMultipart(ctx context.Context, entityType, entityID string, body *core.MultipartBody) (*AdminMedia, error) {
-	etSeg, err := pathSeg("entityType", entityType)
-	if err != nil {
-		return nil, err
-	}
-	idSeg, err := pathSeg("entityID", entityID)
-	if err != nil {
-		return nil, err
-	}
-	return doData[AdminMedia](ctx, s.client, core.Request{
-		Method: http.MethodPost,
-		Path:   "/api/v1/media/entity/" + etSeg + "/" + idSeg,
-		Body:   body,
 	})
 }

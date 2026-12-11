@@ -60,14 +60,13 @@ func (s *ClientsService) List(ctx context.Context, hubID string, params *ListHub
 
 // All returns a lazy Go 1.23 iterator over hub clients.
 func (s *ClientsService) All(ctx context.Context, hubID string, params *ListHubClientsParams) iter.Seq2[AdminHubClient, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminHubClient], error) {
-		p := ListHubClientsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, hubID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListHubClientsParams) int { return p.Offset },
+		func(p *ListHubClientsParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListHubClientsParams) (core.Page[AdminHubClient], error) {
+			return s.List(ctx, hubID, p)
+		},
+	)
 }
 
 // Get fetches a single hub client (GET /api/v1/hubs/{id}/clients/{userId}, GetAdminHubClient).
@@ -109,12 +108,11 @@ func (s *ClientsService) ListCustomers(ctx context.Context, hubID string, params
 
 // AllCustomers returns a lazy Go 1.23 iterator over hub customers.
 func (s *ClientsService) AllCustomers(ctx context.Context, hubID string, params *ListHubCustomersParams) iter.Seq2[UserSummary, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[UserSummary], error) {
-		p := ListHubCustomersParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListCustomers(ctx, hubID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListHubCustomersParams) int { return p.Offset },
+		func(p *ListHubCustomersParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListHubCustomersParams) (core.Page[UserSummary], error) {
+			return s.ListCustomers(ctx, hubID, p)
+		},
+	)
 }

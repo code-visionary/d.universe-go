@@ -52,14 +52,13 @@ func (s *StockService) ListLowStock(ctx context.Context, hubID string, params *L
 
 // AllLowStock returns a lazy Go 1.23 iterator over low-stock variants for a hub.
 func (s *StockService) AllLowStock(ctx context.Context, hubID string, params *ListLowStockParams) iter.Seq2[AdminLowStockVariant, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminLowStockVariant], error) {
-		p := ListLowStockParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListLowStock(ctx, hubID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListLowStockParams) int { return p.Offset },
+		func(p *ListLowStockParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListLowStockParams) (core.Page[AdminLowStockVariant], error) {
+			return s.ListLowStock(ctx, hubID, p)
+		},
+	)
 }
 
 // ListUnitStock returns current stock balances for all tracked variants of a unit
@@ -97,14 +96,13 @@ func (s *StockService) ListMovements(ctx context.Context, unitID string, params 
 
 // AllMovements returns a lazy Go 1.23 iterator over stock movements for a unit.
 func (s *StockService) AllMovements(ctx context.Context, unitID string, params *ListStockMovementsParams) iter.Seq2[AdminStockMovement, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminStockMovement], error) {
-		p := ListStockMovementsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListMovements(ctx, unitID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListStockMovementsParams) int { return p.Offset },
+		func(p *ListStockMovementsParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListStockMovementsParams) (core.Page[AdminStockMovement], error) {
+			return s.ListMovements(ctx, unitID, p)
+		},
+	)
 }
 
 // Adjust applies a signed delta adjustment to variant stock

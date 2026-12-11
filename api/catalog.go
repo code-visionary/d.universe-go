@@ -84,14 +84,11 @@ func (s *CategoriesService) List(ctx context.Context, params *ListCategoriesPara
 
 // All returns a lazy Go 1.23 iterator over categories matching params.
 func (s *CategoriesService) All(ctx context.Context, params *ListCategoriesParams) iter.Seq2[AdminCategory, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminCategory], error) {
-		p := ListCategoriesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListCategoriesParams) int { return p.Offset },
+		func(p *ListCategoriesParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Get fetches a category by ID (GET /api/v1/categories/{id}, GetAdminCategory).
@@ -159,14 +156,11 @@ func (s *ContentCategoriesService) List(ctx context.Context, params *ListContent
 
 // All returns a lazy Go 1.23 iterator over content categories.
 func (s *ContentCategoriesService) All(ctx context.Context, params *ListContentCategoriesParams) iter.Seq2[AdminContentCategory, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminContentCategory], error) {
-		p := ListContentCategoriesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListContentCategoriesParams) int { return p.Offset },
+		func(p *ListContentCategoriesParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Get fetches a content category by ID (GET /api/v1/content-categories/{id}, GetAdminContentCategory).
@@ -268,14 +262,11 @@ func (s *PropertiesService) List(ctx context.Context, params *ListPropertiesPara
 
 // All returns a lazy Go 1.23 iterator over properties.
 func (s *PropertiesService) All(ctx context.Context, params *ListPropertiesParams) iter.Seq2[AdminProperty, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminProperty], error) {
-		p := ListPropertiesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListPropertiesParams) int { return p.Offset },
+		func(p *ListPropertiesParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Resolve resolves or creates a property (POST /api/v1/properties/resolve, ResolveAdminProperty).
@@ -351,14 +342,13 @@ func (s *PropertiesService) ListValues(ctx context.Context, id string, params *L
 
 // AllValues returns a lazy Go 1.23 iterator over property values.
 func (s *PropertiesService) AllValues(ctx context.Context, id string, params *ListPropertyValuesParams) iter.Seq2[AdminPropertyValue, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminPropertyValue], error) {
-		p := ListPropertyValuesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListValues(ctx, id, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListPropertyValuesParams) int { return p.Offset },
+		func(p *ListPropertyValuesParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListPropertyValuesParams) (core.Page[AdminPropertyValue], error) {
+			return s.ListValues(ctx, id, p)
+		},
+	)
 }
 
 // ResolveValue resolves or creates a value for a property
@@ -410,14 +400,11 @@ func (s *TemplatesService) List(ctx context.Context, params *ListTemplatesParams
 
 // All returns a lazy Go 1.23 iterator over templates.
 func (s *TemplatesService) All(ctx context.Context, params *ListTemplatesParams) iter.Seq2[AdminTemplate, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminTemplate], error) {
-		p := ListTemplatesParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListTemplatesParams) int { return p.Offset },
+		func(p *ListTemplatesParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Get fetches a template by ID (GET /api/v1/templates/{id}, GetAdminTemplate).

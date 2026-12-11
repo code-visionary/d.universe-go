@@ -14,15 +14,31 @@ check-generated: generate
 
 sync-spec:
 	@set -euo pipefail; \
+	tmp_dir="$$(mktemp -d)"; \
+	trap 'rm -rf "$${tmp_dir}"' EXIT; \
 	if [ -n "$(SPEC_DIR)" ]; then \
-		cp "$(SPEC_DIR)/dapp-api-universe.yml" spec/dapp-api-universe.yml; \
-		cp "$(SPEC_DIR)/dapp-api-universe-webhooks.json" spec/dapp-api-universe-webhooks.json; \
+		cp "$(SPEC_DIR)/dapp-api-universe.yml" "$${tmp_dir}/dapp-api-universe.yml"; \
+		cp "$(SPEC_DIR)/dapp-api-universe-webhooks.json" "$${tmp_dir}/dapp-api-universe-webhooks.json"; \
 	else \
-		AUTH_ARGS=(); \
-		if [ -n "$${DAPP_API_TOKEN:-}" ]; then AUTH_ARGS=(-H "Authorization: Bearer $$DAPP_API_TOKEN"); fi; \
-		curl -fsSL --connect-timeout 10 --max-time 30 "$${AUTH_ARGS[@]}" "$(DAPP_API_RAW_URL)/dapp-api-universe.yml" -o spec/dapp-api-universe.yml; \
-		curl -fsSL --connect-timeout 10 --max-time 30 "$${AUTH_ARGS[@]}" "$(DAPP_API_RAW_URL)/dapp-api-universe-webhooks.json" -o spec/dapp-api-universe-webhooks.json; \
-	fi
+		ref="$(SPEC_REF)"; \
+		if [[ ! "$${ref}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$$ ]] || [[ "$${ref}" == *".."* ]] || [[ "$${ref}" == *"//"* ]]; then \
+			echo "ERROR: invalid SPEC_REF '$${ref}'" >&2; \
+			exit 1; \
+		fi; \
+		fetch() { \
+			local url="$$1" dst="$$2"; \
+			if [ -n "$${DAPP_API_TOKEN:-}" ]; then \
+				printf 'header = "Authorization: Bearer %s"\n' "$${DAPP_API_TOKEN}" | \
+					curl -fsSL --path-as-is --connect-timeout 10 --max-time 30 -K - "$${url}" -o "$${dst}"; \
+			else \
+				curl -fsSL --path-as-is --connect-timeout 10 --max-time 30 "$${url}" -o "$${dst}"; \
+			fi; \
+		}; \
+		fetch "$(DAPP_API_RAW_URL)/dapp-api-universe.yml" "$${tmp_dir}/dapp-api-universe.yml"; \
+		fetch "$(DAPP_API_RAW_URL)/dapp-api-universe-webhooks.json" "$${tmp_dir}/dapp-api-universe-webhooks.json"; \
+	fi; \
+	mv "$${tmp_dir}/dapp-api-universe.yml" spec/dapp-api-universe.yml; \
+	mv "$${tmp_dir}/dapp-api-universe-webhooks.json" spec/dapp-api-universe-webhooks.json
 	$(MAKE) generate
 
 test:

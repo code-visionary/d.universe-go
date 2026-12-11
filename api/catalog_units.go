@@ -70,14 +70,13 @@ func (s *OrgUnitsService) List(ctx context.Context, orgID string, params *ListOr
 
 // All returns a lazy Go 1.23 iterator over organization units.
 func (s *OrgUnitsService) All(ctx context.Context, orgID string, params *ListOrgUnitsParams) iter.Seq2[AdminOrgUnit, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminOrgUnit], error) {
-		p := ListOrgUnitsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, orgID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListOrgUnitsParams) int { return p.Offset },
+		func(p *ListOrgUnitsParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListOrgUnitsParams) (core.Page[AdminOrgUnit], error) {
+			return s.List(ctx, orgID, p)
+		},
+	)
 }
 
 // Create creates an organization unit
@@ -303,6 +302,7 @@ type ListUnitsParams struct {
 	SortBy                  string
 	SortDirection           string
 	HubID                   string
+	HubIDs                  []string
 	OrganizationID          string
 	OrgUnitID               string
 	Kinds                   []string
@@ -324,9 +324,13 @@ func (s *UnitsService) List(ctx context.Context, params *ListUnitsParams) (core.
 			SetInt("offset", params.Offset).
 			Set("query", params.Query).
 			Set("sort_by", params.SortBy).
-			Set("sort_direction", params.SortDirection).
-			Set("hub_id", params.HubID).
-			Set("organization_id", params.OrganizationID).
+			Set("sort_direction", params.SortDirection)
+		if len(params.HubIDs) > 0 {
+			qb.AddRepeated("hub_id", params.HubIDs)
+		} else {
+			qb.Set("hub_id", params.HubID)
+		}
+		qb.Set("organization_id", params.OrganizationID).
 			Set("org_unit_id", params.OrgUnitID).
 			AddRepeated("kind", params.Kinds).
 			AddRepeated("status", params.Statuses).
@@ -342,14 +346,11 @@ func (s *UnitsService) List(ctx context.Context, params *ListUnitsParams) (core.
 
 // All returns a lazy Go 1.23 iterator over hub units.
 func (s *UnitsService) All(ctx context.Context, params *ListUnitsParams) iter.Seq2[AdminUnit, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminUnit], error) {
-		p := ListUnitsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListUnitsParams) int { return p.Offset },
+		func(p *ListUnitsParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Create creates a hub unit (POST /api/v1/units, CreateAdminUnit).

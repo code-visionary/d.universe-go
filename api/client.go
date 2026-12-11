@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"net/url"
 	"strings"
 
@@ -192,8 +193,38 @@ func doEmpty(ctx context.Context, c *Client, req core.Request) error {
 }
 
 func pathSeg(name, value string) (string, error) {
-	if strings.TrimSpace(value) == "" {
-		return "", fmt.Errorf("%w: %s is required", ErrInvalidArgument, name)
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return "", fmt.Errorf("%w: %s must be a non-empty valid path segment", ErrInvalidArgument, name)
 	}
 	return url.PathEscape(value), nil
+}
+
+// iteratePages snapshots *params once and lazily walks pages via core.Iterate,
+// preserving any caller-supplied initial Offset >= 0 without mutating the caller's struct.
+func iteratePages[T any, P any](
+	ctx context.Context,
+	params *P,
+	getOffset func(P) int,
+	setOffset func(*P, int),
+	fetch func(context.Context, *P) (core.Page[T], error),
+) iter.Seq2[T, error] {
+	var base P
+	if params != nil {
+		base = *params
+	}
+	initialOffset := getOffset(base)
+	if initialOffset < 0 {
+		initialOffset = 0
+	}
+	return core.Iterate(ctx, func(ctx context.Context, relOffset int) (core.Page[T], error) {
+		p := base
+		setOffset(&p, initialOffset+relOffset)
+		page, err := fetch(ctx, &p)
+		if err != nil {
+			return core.Page[T]{}, err
+		}
+		page.Offset = relOffset
+		return page, nil
+	})
 }

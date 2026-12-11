@@ -59,14 +59,11 @@ func (s *HubsService) List(ctx context.Context, params *ListHubsParams) (core.Pa
 
 // All returns a lazy Go 1.23 iterator over hubs matching params.
 func (s *HubsService) All(ctx context.Context, params *ListHubsParams) iter.Seq2[AdminHub, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminHub], error) {
-		p := ListHubsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListHubsParams) int { return p.Offset },
+		func(p *ListHubsParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // Get fetches a single hub by ID (GET /api/v1/hubs/{id}, GetAdminHub).

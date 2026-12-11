@@ -44,14 +44,11 @@ func (s *ExternalRefsService) List(ctx context.Context, params *ListExternalRefs
 
 // All returns a lazy Go 1.23 iterator over all external references matching params.
 func (s *ExternalRefsService) All(ctx context.Context, params *ListExternalRefsParams) iter.Seq2[AdminIntegrationExternalRef, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminIntegrationExternalRef], error) {
-		p := ListExternalRefsParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.List(ctx, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListExternalRefsParams) int { return p.Offset },
+		func(p *ListExternalRefsParams, off int) { p.Offset = off },
+		s.List,
+	)
 }
 
 // UpsertBatch atomically upserts external reference mappings

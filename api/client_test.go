@@ -1,10 +1,13 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -174,9 +177,11 @@ func TestStockReconcileIdempotencyAndConflictEnvelope(t *testing.T) {
 	})
 }
 
-func TestMediaSignedUploadFlowAndMultipartUpload(t *testing.T) {
+func TestMediaSignedUploadFlowAndValidation(t *testing.T) {
 	var uploadedBytes []byte
 	var storageGotAuth string
+	var storageGotAccept string
+	var reorderBody string
 
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +201,7 @@ func TestMediaSignedUploadFlowAndMultipartUpload(t *testing.T) {
 					"method":     "PUT",
 					"headers": map[string]string{
 						"Content-Type":     "image/png",
+						"Accept":           "application/vnd.signed+json",
 						"x-goog-meta-test": "1",
 					},
 					"expires_at": "2026-12-11T13:00:00Z",
@@ -203,39 +209,47 @@ func TestMediaSignedUploadFlowAndMultipartUpload(t *testing.T) {
 			})
 		case r.Method == http.MethodPut && r.URL.Path == "/gcs-upload/hero.png":
 			storageGotAuth = r.Header.Get("Authorization")
+			storageGotAccept = r.Header.Get("Accept")
 			if r.Header.Get("x-goog-meta-test") != "1" {
 				t.Errorf("missing signed header x-goog-meta-test")
 			}
 			uploadedBytes, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/media/entity/unit/unit-1":
-			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-				_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-				if err != nil {
-					t.Errorf("bad multipart header: %v", err)
-				}
-				mr := multipart.NewReader(r.Body, params["boundary"])
-				foundFile := false
-				for {
-					p, err := mr.NextPart()
-					if errors.Is(err, io.EOF) {
-						break
-					}
-					if err != nil {
-						t.Errorf("multipart NextPart: %v", err)
-						break
-					}
-					if p.FormName() == "file" && p.FileName() == "multi.jpg" {
-						foundFile = true
-					}
-				}
-				if !foundFile {
-					t.Errorf("expected multipart file multi.jpg")
-				}
-			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"code":201,"message":"created","data":{"id":"med-42","filename":"hero.png"}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/media/entity/unit/unit-1/reorder":
+			b, _ := io.ReadAll(r.Body)
+			reorderBody = string(b)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":{}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/custom-multipart":
+			_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil {
+				t.Errorf("bad multipart header: %v", err)
+			}
+			mr := multipart.NewReader(r.Body, params["boundary"])
+			foundFile := false
+			for {
+				p, err := mr.NextPart()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					t.Errorf("multipart NextPart: %v", err)
+					break
+				}
+				if p.FormName() == "file" && p.FileName() == "multi.jpg" {
+					foundFile = true
+				}
+			}
+			if !foundFile {
+				t.Errorf("expected multipart file multi.jpg")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"ok":true}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -245,7 +259,7 @@ func TestMediaSignedUploadFlowAndMultipartUpload(t *testing.T) {
 
 	client := api.NewClient("cid", "csec", core.WithBaseURL(srv.URL))
 
-	// 1. Complete 3-step presigned upload flow.
+	// 1. Complete 3-step presigned upload flow preserving signed Accept header verbatim.
 	media, err := client.Catalog.Media.UploadFile(context.Background(), "unit", "unit-1", api.UploadFileParams{
 		Filename:    "hero.png",
 		ContentType: "image/png",
@@ -265,17 +279,45 @@ func TestMediaSignedUploadFlowAndMultipartUpload(t *testing.T) {
 	if storageGotAuth != "" {
 		t.Errorf("presigned storage upload must NOT leak Bearer Authorization header, got %q", storageGotAuth)
 	}
-
-	// 2. Multipart upload helper.
-	mpMedia, err := client.Catalog.Media.UploadMultipart(context.Background(), "unit", "unit-1", &core.MultipartBody{
-		Fields: map[string]string{"category": "gallery"},
-		Files:  []core.MultipartFile{{FieldName: "file", FileName: "multi.jpg", ContentType: "image/jpeg", Content: []byte("JPG")}},
-	})
-	if err != nil {
-		t.Fatalf("Media.UploadMultipart failed: %v", err)
+	if storageGotAccept != "application/vnd.signed+json" {
+		t.Errorf("signed Accept header clobbered: got %q, want application/vnd.signed+json", storageGotAccept)
 	}
-	if mpMedia.ID != "med-42" {
-		t.Errorf("mpMedia.ID = %q, want med-42", mpMedia.ID)
+
+	// 2. UploadBytes rejects empty or relative upload URLs and handles whitespace method.
+	for _, badURL := range []string{"", "/relative/path", "ftp://example.com/file"} {
+		if err := client.Catalog.Media.UploadBytes(context.Background(), api.AdminMediaUpload{
+			UploadURL: badURL,
+			Method:    "   ",
+		}, []byte("x")); !errors.Is(err, api.ErrInvalidArgument) {
+			t.Errorf("UploadBytes(%q) err = %v, want api.ErrInvalidArgument", badURL, err)
+		}
+	}
+	if err := client.Catalog.Media.UploadBytes(context.Background(), api.AdminMediaUpload{
+		UploadURL: srv.URL + "/gcs-upload/hero.png",
+		Method:    "   ",
+		Headers:   map[string]string{"x-goog-meta-test": "1"},
+	}, []byte("WHITESPACE_METHOD_PUT")); err != nil {
+		t.Fatalf("UploadBytes with whitespace method should default to PUT, got: %v", err)
+	}
+
+	// 3. Reorder normalizes nil slice to [] instead of JSON null.
+	if err := client.Catalog.Media.Reorder(context.Background(), "unit", "unit-1", nil); err != nil {
+		t.Fatalf("Media.Reorder(nil) failed: %v", err)
+	}
+	if strings.TrimSpace(reorderBody) != "[]" {
+		t.Errorf("Media.Reorder(nil) body = %q, want []", reorderBody)
+	}
+
+	// 4. Multipart uploads on custom routes work via core.MultipartBody + client.DoRaw.
+	if _, err := client.DoRaw(context.Background(), core.Request{
+		Method: http.MethodPost,
+		Path:   "/custom-multipart",
+		Body: &core.MultipartBody{
+			Fields: map[string]string{"category": "gallery"},
+			Files:  []core.MultipartFile{{FieldName: "file", FileName: "multi.jpg", ContentType: "image/jpeg", Content: []byte("JPG")}},
+		},
+	}); err != nil {
+		t.Fatalf("DoRaw multipart failed: %v", err)
 	}
 }
 
@@ -325,9 +367,14 @@ func TestFinanceCSVExportDoRawAndValidationGuards(t *testing.T) {
 		t.Errorf("unexpected DoRaw response: status=%d body=%q", resp.StatusCode, string(resp.Body))
 	}
 
-	// Empty path segment validation.
-	if _, err := client.Orders.Get(context.Background(), "", nil); !errors.Is(err, api.ErrInvalidArgument) {
-		t.Errorf("empty order ID err = %v, want api.ErrInvalidArgument", err)
+	// Empty and dot-segment path validation (prevents URL path traversal).
+	for _, badSeg := range []string{"", "   ", ".", ".."} {
+		if _, err := client.Orders.Get(context.Background(), badSeg, nil); !errors.Is(err, api.ErrInvalidArgument) {
+			t.Errorf("Orders.Get(%q) err = %v, want api.ErrInvalidArgument", badSeg, err)
+		}
+		if err := client.ExternalRefs.Delete(context.Background(), "variant", badSeg); !errors.Is(err, api.ErrInvalidArgument) {
+			t.Errorf("ExternalRefs.Delete(variant, %q) err = %v, want api.ErrInvalidArgument", badSeg, err)
+		}
 	}
 
 	// Deferred config error on NewClient (no panic).
@@ -339,14 +386,23 @@ func TestFinanceCSVExportDoRawAndValidationGuards(t *testing.T) {
 		t.Errorf("badClient.Hubs.List err = %v, want core.ErrInvalidConfig", err)
 	}
 
-	// OAuth secret & token redaction.
-	reqStr := api.IssueOAuthTokenRequest{ClientID: "c1", ClientSecret: "top_secret_val"}.String()
-	if strings.Contains(reqStr, "top_secret_val") {
-		t.Errorf("IssueOAuthTokenRequest.String() leaked secret: %s", reqStr)
-	}
-	respStr := api.OAuthTokenResponse{AccessToken: "jwt_secret_val", TokenType: "Bearer"}.String()
-	if strings.Contains(respStr, "jwt_secret_val") {
-		t.Errorf("OAuthTokenResponse.String() leaked token: %s", respStr)
+	// OAuth secret & token redaction across String(), %#v (GoString), and slog JSON logging.
+	oauthReq := api.IssueOAuthTokenRequest{ClientID: "c1", ClientSecret: "top_secret_val"}
+	oauthResp := api.OAuthTokenResponse{AccessToken: "jwt_secret_val", TokenType: "Bearer", ExpiresIn: 900}
+	var slogBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&slogBuf, nil))
+	logger.Info("oauth", "req", oauthReq, "resp", oauthResp)
+
+	for _, rendered := range []string{
+		oauthReq.String(),
+		fmt.Sprintf("%#v", oauthReq),
+		oauthResp.String(),
+		fmt.Sprintf("%#v", oauthResp),
+		slogBuf.String(),
+	} {
+		if strings.Contains(rendered, "top_secret_val") || strings.Contains(rendered, "jwt_secret_val") {
+			t.Errorf("secret leaked in formatted/logged output: %s", rendered)
+		}
 	}
 }
 
@@ -450,5 +506,59 @@ func TestExternalRefsFulfillmentsAgendasClientsAndOAuthContracts(t *testing.T) {
 	})
 	if err != nil || settings == nil {
 		t.Fatalf("Settings.Get = (%+v, %v)", settings, err)
+	}
+}
+
+func TestIteratorSnapshotsParamsHonorsInitialOffsetAndUnitsHubIDs(t *testing.T) {
+	var seenOffsets []string
+	var seenHubIDs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/oauth/token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok_it", "token_type": "Bearer", "expires_in": 900})
+		case "/api/v1/units":
+			q := r.URL.Query()
+			seenOffsets = append(seenOffsets, q.Get("offset"))
+			seenHubIDs = q["hub_id"]
+			if q.Get("query") != "coffee" {
+				t.Errorf("mutated params leaked into iterator: query=%q, want coffee", q.Get("query"))
+			}
+			if q.Get("offset") == "10" {
+				_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":[{"id":"u1"},{"id":"u2"}],"metadata":{"total":13,"limit":2,"offset":10,"has_more":true}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":[{"id":"u3"}],"metadata":{"total":13,"limit":2,"offset":12,"has_more":false}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := api.NewClient("cid", "csec", core.WithBaseURL(srv.URL))
+	params := &api.ListUnitsParams{
+		Limit:  2,
+		Offset: 10,
+		Query:  "coffee",
+		HubIDs: []string{"hub-a", "hub-b"},
+	}
+
+	seq := client.Catalog.Units.All(context.Background(), params)
+	// Mutate caller's params struct after creating iterator — must NOT affect iteration.
+	params.Query = "mutated"
+	params.Offset = 999
+
+	units, err := core.Collect(seq)
+	if err != nil {
+		t.Fatalf("Catalog.Units.All failed: %v", err)
+	}
+	if len(units) != 3 {
+		t.Fatalf("got %d units, want 3", len(units))
+	}
+	if len(seenOffsets) != 2 || seenOffsets[0] != "10" || seenOffsets[1] != "12" {
+		t.Errorf("seenOffsets = %v, want [10 12]", seenOffsets)
+	}
+	if len(seenHubIDs) != 2 || seenHubIDs[0] != "hub-a" || seenHubIDs[1] != "hub-b" {
+		t.Errorf("seenHubIDs = %v, want [hub-a hub-b]", seenHubIDs)
 	}
 }

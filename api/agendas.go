@@ -90,14 +90,13 @@ func (s *AgendasService) ListForHub(ctx context.Context, hubID string, params *L
 
 // AllForHub returns a lazy Go 1.23 iterator over agendas belonging to a hub.
 func (s *AgendasService) AllForHub(ctx context.Context, hubID string, params *ListHubAgendasParams) iter.Seq2[AdminAgenda, error] {
-	return core.Iterate(ctx, func(ctx context.Context, offset int) (core.Page[AdminAgenda], error) {
-		p := ListHubAgendasParams{}
-		if params != nil {
-			p = *params
-		}
-		p.Offset = offset
-		return s.ListForHub(ctx, hubID, &p)
-	})
+	return iteratePages(ctx, params,
+		func(p ListHubAgendasParams) int { return p.Offset },
+		func(p *ListHubAgendasParams, off int) { p.Offset = off },
+		func(ctx context.Context, p *ListHubAgendasParams) (core.Page[AdminAgenda], error) {
+			return s.ListForHub(ctx, hubID, p)
+		},
+	)
 }
 
 // SummarizeAttendantCommissions summarizes attendant commissions
