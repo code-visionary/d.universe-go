@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestGenerateOpenAPITypesDeterministicAndValidGo(t *testing.T) {
@@ -77,5 +80,39 @@ func TestGenerateWebhookEventsDeterministicAndValidGo(t *testing.T) {
 		if !strings.Contains(src, want) {
 			t.Errorf("generated events_gen.go missing expected declaration %q", want)
 		}
+	}
+}
+
+func TestOpenAPISpecHas122UniqueOperations(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "spec", "dapp-api-universe.yml"))
+	if err != nil {
+		t.Fatalf("read spec: %v", err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("unmarshal spec: %v", err)
+	}
+
+	seen := make(map[string]string)
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			switch strings.ToLower(method) {
+			case "get", "post", "put", "patch", "delete", "head", "options":
+				if op.OperationID == "" {
+					t.Errorf("%s %s missing operationId", strings.ToUpper(method), path)
+				}
+				if prev, dup := seen[op.OperationID]; dup {
+					t.Errorf("duplicate operationId %q on %s and %s %s", op.OperationID, prev, strings.ToUpper(method), path)
+				}
+				seen[op.OperationID] = strings.ToUpper(method) + " " + path
+			}
+		}
+	}
+	if len(seen) != 122 {
+		t.Fatalf("expected 122 operations in spec/dapp-api-universe.yml, got %d", len(seen))
 	}
 }

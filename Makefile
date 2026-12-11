@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: generate check-generated sync-spec test vet lint check-zero-deps check
+.PHONY: generate check-generated sync-spec test vet lint build-examples check-zero-deps check
 
 SPEC_DIR ?=
 SPEC_REF ?= main
@@ -13,14 +13,15 @@ check-generated: generate
 	git diff --exit-code api/types_gen.go webhooks/events_gen.go
 
 sync-spec:
-	@if [ -n "$(SPEC_DIR)" ]; then \
+	@set -euo pipefail; \
+	if [ -n "$(SPEC_DIR)" ]; then \
 		cp "$(SPEC_DIR)/dapp-api-universe.yml" spec/dapp-api-universe.yml; \
 		cp "$(SPEC_DIR)/dapp-api-universe-webhooks.json" spec/dapp-api-universe-webhooks.json; \
 	else \
-		AUTH_HEADER=""; \
-		if [ -n "$$DAPP_API_TOKEN" ]; then AUTH_HEADER="Authorization: Bearer $$DAPP_API_TOKEN"; fi; \
-		curl -fsSL $${AUTH_HEADER:+-H "$$AUTH_HEADER"} "$(DAPP_API_RAW_URL)/dapp-api-universe.yml" -o spec/dapp-api-universe.yml; \
-		curl -fsSL $${AUTH_HEADER:+-H "$$AUTH_HEADER"} "$(DAPP_API_RAW_URL)/dapp-api-universe-webhooks.json" -o spec/dapp-api-universe-webhooks.json; \
+		AUTH_ARGS=(); \
+		if [ -n "$${DAPP_API_TOKEN:-}" ]; then AUTH_ARGS=(-H "Authorization: Bearer $$DAPP_API_TOKEN"); fi; \
+		curl -fsSL --connect-timeout 10 --max-time 30 "$${AUTH_ARGS[@]}" "$(DAPP_API_RAW_URL)/dapp-api-universe.yml" -o spec/dapp-api-universe.yml; \
+		curl -fsSL --connect-timeout 10 --max-time 30 "$${AUTH_ARGS[@]}" "$(DAPP_API_RAW_URL)/dapp-api-universe-webhooks.json" -o spec/dapp-api-universe-webhooks.json; \
 	fi
 	$(MAKE) generate
 
@@ -36,6 +37,9 @@ lint:
 	golangci-lint run ./...
 	cd tools/gen && golangci-lint run --config ../../.golangci.yml ./...
 
+build-examples:
+	go build ./examples/...
+
 check-zero-deps:
 	@set -euo pipefail; \
 	if grep -Eq '^[[:space:]]*require\b' go.mod; then \
@@ -50,4 +54,4 @@ check-zero-deps:
 	fi; \
 	echo "OK: zero third-party runtime dependencies in root go.mod"
 
-check: check-zero-deps vet test check-generated
+check: check-zero-deps vet test build-examples check-generated
