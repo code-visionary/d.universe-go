@@ -1,0 +1,1986 @@
+{
+  "standard": "standard-webhooks/v1",
+  "headers": {
+    "id": "webhook-id",
+    "timestamp": "webhook-timestamp",
+    "signature": "webhook-signature"
+  },
+  "secret_prefix": "whsec_",
+  "signature_version": "v1",
+  "recommended_tolerance_seconds": 300,
+  "secret_rotation_overlap_seconds": 86400,
+  "signing_payload_format": "{webhook-id}.{webhook-timestamp}.{raw-body}",
+  "envelope_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "UniverseWebhookEnvelope",
+    "description": "Thin, non-PII webhook event envelope delivered by d. Universe over Standard Webhooks.",
+    "type": "object",
+    "required": [
+      "id",
+      "type",
+      "occurred_at",
+      "organization_id",
+      "resource_type",
+      "resource_id",
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "description": "Thin, non-PII event-specific summary payload fields.",
+        "type": "object",
+        "additionalProperties": true
+      },
+      "hub_id": {
+        "description": "Owning hub UUID when the event is hub-scoped; omitted for organization-scoped events (org_unit.*, webhook.test).",
+        "type": "string",
+        "format": "uuid"
+      },
+      "id": {
+        "description": "Unique webhook event UUID; also sent in the webhook-id HTTP header.",
+        "type": "string",
+        "format": "uuid"
+      },
+      "occurred_at": {
+        "description": "UTC RFC3339Nano timestamp when the underlying business event occurred.",
+        "type": "string",
+        "format": "date-time"
+      },
+      "organization_id": {
+        "description": "Owning organization UUID.",
+        "type": "string",
+        "format": "uuid"
+      },
+      "resource_id": {
+        "description": "UUID of the domain resource that changed.",
+        "type": "string",
+        "format": "uuid"
+      },
+      "resource_type": {
+        "description": "Domain resource category referenced by resource_id.",
+        "type": "string",
+        "enum": [
+          "order",
+          "fulfillment",
+          "stock_balance",
+          "unit",
+          "org_unit",
+          "hub_client",
+          "webhook_endpoint"
+        ]
+      },
+      "type": {
+        "description": "Curated d. Universe webhook event type.",
+        "type": "string",
+        "enum": [
+          "order.paid",
+          "order.cancelled",
+          "order.acknowledged",
+          "fulfillment.confirmed",
+          "fulfillment.on_the_way",
+          "fulfillment.ready_for_pickup",
+          "fulfillment.delivered",
+          "fulfillment.completed",
+          "fulfillment.cancelled",
+          "stock.updated",
+          "stock.low",
+          "unit.created",
+          "unit.updated",
+          "unit.deleted",
+          "org_unit.created",
+          "org_unit.updated",
+          "org_unit.deleted",
+          "hub_client.joined",
+          "hub_client.left",
+          "webhook.test"
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
+  "events": [
+    {
+      "type": "order.paid",
+      "display_name": "Order Paid",
+      "group": "orders",
+      "description": "Fired when an order completes payment or free checkout.",
+      "resource_type": "order",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:orders",
+      "required_any_permissions": [
+        "read:orders"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "hub_id",
+          "status",
+          "total_cent_amount",
+          "total_discounted_cent_amount",
+          "currency_code"
+        ],
+        "properties": {
+          "currency_code": {
+            "description": "ISO 4217 currency code (e.g. BRL).",
+            "type": "string"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the order.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "description": "Order UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "description": "Associated payment UUID when present.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior order status when available.",
+            "type": "string",
+            "enum": [
+              "created",
+              "processing",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "status": {
+            "description": "Current order status.",
+            "type": "string",
+            "enum": [
+              "created",
+              "processing",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "total_cent_amount": {
+            "description": "Order total in minor currency units (cents).",
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_discounted_cent_amount": {
+            "description": "Discounted order total in minor currency units (cents).",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000001",
+        "type": "order.paid",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "order",
+        "resource_id": "55555555-5555-4555-8555-555555555551",
+        "data": {
+          "currency_code": "BRL",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "payment_id": "55555555-5555-4555-8555-555555555552",
+          "previous_status": "processing",
+          "status": "completed",
+          "total_cent_amount": 15000,
+          "total_discounted_cent_amount": 13500
+        }
+      }
+    },
+    {
+      "type": "order.cancelled",
+      "display_name": "Order Cancelled",
+      "group": "orders",
+      "description": "Fired when an order transitions to cancelled.",
+      "resource_type": "order",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:orders",
+      "required_any_permissions": [
+        "read:orders"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "hub_id",
+          "status",
+          "total_cent_amount",
+          "total_discounted_cent_amount",
+          "currency_code"
+        ],
+        "properties": {
+          "currency_code": {
+            "description": "ISO 4217 currency code (e.g. BRL).",
+            "type": "string"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the order.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "description": "Order UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "description": "Associated payment UUID when present.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior order status when available.",
+            "type": "string",
+            "enum": [
+              "created",
+              "processing",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "status": {
+            "description": "Current order status.",
+            "type": "string",
+            "enum": [
+              "created",
+              "processing",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "total_cent_amount": {
+            "description": "Order total in minor currency units (cents).",
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_discounted_cent_amount": {
+            "description": "Discounted order total in minor currency units (cents).",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000002",
+        "type": "order.cancelled",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "order",
+        "resource_id": "55555555-5555-4555-8555-555555555551",
+        "data": {
+          "currency_code": "BRL",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "payment_id": "55555555-5555-4555-8555-555555555552",
+          "previous_status": "completed",
+          "status": "cancelled",
+          "total_cent_amount": 15000,
+          "total_discounted_cent_amount": 13500
+        }
+      }
+    },
+    {
+      "type": "order.acknowledged",
+      "display_name": "Order Acknowledged",
+      "group": "orders",
+      "description": "Fired when a paid order is acknowledged by a hub manager or integration.",
+      "resource_type": "order",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:orders",
+      "required_any_permissions": [
+        "read:orders"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "hub_id",
+          "status",
+          "total_cent_amount",
+          "currency_code"
+        ],
+        "properties": {
+          "acknowledged_at": {
+            "description": "UTC RFC3339Nano timestamp when the order was acknowledged.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency_code": {
+            "description": "ISO 4217 currency code (e.g. BRL).",
+            "type": "string"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the order.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "description": "Order UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Current order status.",
+            "type": "string",
+            "enum": [
+              "created",
+              "processing",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "total_cent_amount": {
+            "description": "Order total in minor currency units (cents).",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000003",
+        "type": "order.acknowledged",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "order",
+        "resource_id": "55555555-5555-4555-8555-555555555551",
+        "data": {
+          "acknowledged_at": "2026-12-11T12:05:00Z",
+          "currency_code": "BRL",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "status": "completed",
+          "total_cent_amount": 15000
+        }
+      }
+    },
+    {
+      "type": "fulfillment.confirmed",
+      "display_name": "Fulfillment Confirmed",
+      "group": "fulfillments",
+      "description": "Fired when a delivery or booking transitions to confirmed.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:deliveries | read:bookings",
+      "required_any_permissions": [
+        "read:deliveries",
+        "read:bookings"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "delivery",
+              "booking"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "express",
+              "pickup",
+              "sales_rep_pickup",
+              "in",
+              "out"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "confirmed"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000004",
+        "type": "fulfillment.confirmed",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666661",
+        "data": {
+          "end_date": "2026-12-11T15:00:00Z",
+          "fulfillment_id": "66666666-6666-4666-8666-666666666661",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "delivery",
+          "method": "scheduled",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "pending",
+          "start_date": "2026-12-11T14:00:00Z",
+          "status": "confirmed"
+        }
+      }
+    },
+    {
+      "type": "fulfillment.on_the_way",
+      "display_name": "Fulfillment On The Way",
+      "group": "fulfillments",
+      "description": "Fired when a delivery leaves the hub.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:deliveries",
+      "required_any_permissions": [
+        "read:deliveries"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "delivery"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "express",
+              "pickup",
+              "sales_rep_pickup"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "on_the_way"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000005",
+        "type": "fulfillment.on_the_way",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666661",
+        "data": {
+          "end_date": "2026-12-11T15:00:00Z",
+          "fulfillment_id": "66666666-6666-4666-8666-666666666661",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "delivery",
+          "method": "scheduled",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "confirmed",
+          "start_date": "2026-12-11T14:00:00Z",
+          "status": "on_the_way"
+        }
+      }
+    },
+    {
+      "type": "fulfillment.ready_for_pickup",
+      "display_name": "Fulfillment Ready for Pickup",
+      "group": "fulfillments",
+      "description": "Fired when a sales rep pickup delivery is ready for collection.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:deliveries",
+      "required_any_permissions": [
+        "read:deliveries"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "delivery"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "sales_rep_pickup"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "ready_for_pickup"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000006",
+        "type": "fulfillment.ready_for_pickup",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666661",
+        "data": {
+          "fulfillment_id": "66666666-6666-4666-8666-666666666661",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "delivery",
+          "method": "sales_rep_pickup",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "on_the_way",
+          "status": "ready_for_pickup"
+        }
+      }
+    },
+    {
+      "type": "fulfillment.delivered",
+      "display_name": "Fulfillment Delivered",
+      "group": "fulfillments",
+      "description": "Fired when a delivery is completed.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:deliveries",
+      "required_any_permissions": [
+        "read:deliveries"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "delivery"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "express",
+              "pickup",
+              "sales_rep_pickup"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "delivered"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000007",
+        "type": "fulfillment.delivered",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666661",
+        "data": {
+          "end_date": "2026-12-11T15:00:00Z",
+          "fulfillment_id": "66666666-6666-4666-8666-666666666661",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "delivery",
+          "method": "scheduled",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "on_the_way",
+          "start_date": "2026-12-11T14:00:00Z",
+          "status": "delivered"
+        }
+      }
+    },
+    {
+      "type": "fulfillment.completed",
+      "display_name": "Fulfillment Completed",
+      "group": "fulfillments",
+      "description": "Fired when a service booking is completed.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:bookings",
+      "required_any_permissions": [
+        "read:bookings"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "booking"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "completed"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000008",
+        "type": "fulfillment.completed",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666662",
+        "data": {
+          "end_date": "2026-12-11T15:00:00Z",
+          "fulfillment_id": "66666666-6666-4666-8666-666666666662",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "booking",
+          "method": "in",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "confirmed",
+          "start_date": "2026-12-11T14:00:00Z",
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "type": "fulfillment.cancelled",
+      "display_name": "Fulfillment Cancelled",
+      "group": "fulfillments",
+      "description": "Fired when a delivery or booking transitions to cancelled.",
+      "resource_type": "fulfillment",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:deliveries | read:bookings",
+      "required_any_permissions": [
+        "read:deliveries",
+        "read:bookings"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "fulfillment_id",
+          "hub_id",
+          "kind",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "end_date": {
+            "description": "UTC RFC3339Nano scheduled end timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_id": {
+            "description": "Fulfillment UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID that owns the fulfillment.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Fulfillment kind.",
+            "type": "string",
+            "enum": [
+              "delivery",
+              "booking"
+            ]
+          },
+          "method": {
+            "description": "Fulfillment method.",
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "express",
+              "pickup",
+              "sales_rep_pickup",
+              "in",
+              "out"
+            ]
+          },
+          "order_id": {
+            "description": "Associated order UUID when linked.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_status": {
+            "description": "Prior fulfillment status when available.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "on_the_way",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+              "expired",
+              "completed"
+            ]
+          },
+          "start_date": {
+            "description": "UTC RFC3339Nano scheduled start timestamp when set.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "description": "Current fulfillment status.",
+            "type": "string",
+            "enum": [
+              "cancelled"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000009",
+        "type": "fulfillment.cancelled",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "fulfillment",
+        "resource_id": "66666666-6666-4666-8666-666666666661",
+        "data": {
+          "fulfillment_id": "66666666-6666-4666-8666-666666666661",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "delivery",
+          "method": "scheduled",
+          "order_id": "55555555-5555-4555-8555-555555555551",
+          "previous_status": "confirmed",
+          "status": "cancelled"
+        }
+      }
+    },
+    {
+      "type": "stock.updated",
+      "display_name": "Stock Updated",
+      "group": "stock",
+      "description": "Fired when a tracked variant's stock balance changes.",
+      "resource_type": "stock_balance",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:stock",
+      "required_any_permissions": [
+        "read:stock"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "stock_balance_id",
+          "variant_id",
+          "hub_id",
+          "on_hand",
+          "held",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "description": "Available quantity (on_hand minus held).",
+            "type": "integer",
+            "format": "int64"
+          },
+          "held": {
+            "description": "Quantity currently reserved by active carts.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "on_hand": {
+            "description": "Current physical on-hand stock quantity.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_available": {
+            "description": "Previous available quantity when available.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_on_hand": {
+            "description": "Previous physical on-hand quantity when available.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "stock_balance_id": {
+            "description": "Stock balance UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "description": "Tracked variant UUID.",
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000010",
+        "type": "stock.updated",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "stock_balance",
+        "resource_id": "77777777-7777-4777-8777-777777777771",
+        "data": {
+          "available": 10,
+          "held": 2,
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "on_hand": 12,
+          "previous_available": 13,
+          "previous_on_hand": 15,
+          "stock_balance_id": "77777777-7777-4777-8777-777777777771",
+          "variant_id": "77777777-7777-4777-8777-777777777772"
+        }
+      }
+    },
+    {
+      "type": "stock.low",
+      "display_name": "Stock Low",
+      "group": "stock",
+      "description": "Fired when a tracked variant's available stock crosses at or below the hub's low-stock threshold.",
+      "resource_type": "stock_balance",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:stock",
+      "required_any_permissions": [
+        "read:stock"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "stock_balance_id",
+          "variant_id",
+          "hub_id",
+          "on_hand",
+          "held",
+          "available",
+          "low_stock_threshold"
+        ],
+        "properties": {
+          "available": {
+            "description": "Available quantity (on_hand minus held).",
+            "type": "integer",
+            "format": "int64"
+          },
+          "held": {
+            "description": "Quantity currently reserved by active carts.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "low_stock_threshold": {
+            "description": "Configured hub low-stock alert threshold.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hand": {
+            "description": "Current physical on-hand stock quantity.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "stock_balance_id": {
+            "description": "Stock balance UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "description": "Tracked variant UUID.",
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000011",
+        "type": "stock.low",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "stock_balance",
+        "resource_id": "77777777-7777-4777-8777-777777777771",
+        "data": {
+          "available": 4,
+          "held": 1,
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "low_stock_threshold": 5,
+          "on_hand": 5,
+          "stock_balance_id": "77777777-7777-4777-8777-777777777771",
+          "variant_id": "77777777-7777-4777-8777-777777777772"
+        }
+      }
+    },
+    {
+      "type": "unit.created",
+      "display_name": "Hub Unit Created",
+      "group": "catalog",
+      "description": "Fired when a hub catalog unit is created.",
+      "resource_type": "unit",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:units",
+      "required_any_permissions": [
+        "read:units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "hub_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Linked organization catalog unit UUID when present.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          },
+          "unit_id": {
+            "description": "Hub catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000012",
+        "type": "unit.created",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "unit",
+        "resource_id": "88888888-8888-4888-8888-888888888881",
+        "data": {
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "org_unit_id": "88888888-8888-4888-8888-888888888882",
+          "status": "active",
+          "unit_id": "88888888-8888-4888-8888-888888888881"
+        }
+      }
+    },
+    {
+      "type": "unit.updated",
+      "display_name": "Hub Unit Updated",
+      "group": "catalog",
+      "description": "Fired when a hub catalog unit is updated.",
+      "resource_type": "unit",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:units",
+      "required_any_permissions": [
+        "read:units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "hub_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Linked organization catalog unit UUID when present.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          },
+          "unit_id": {
+            "description": "Hub catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000013",
+        "type": "unit.updated",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "unit",
+        "resource_id": "88888888-8888-4888-8888-888888888881",
+        "data": {
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "org_unit_id": "88888888-8888-4888-8888-888888888882",
+          "status": "active",
+          "unit_id": "88888888-8888-4888-8888-888888888881"
+        }
+      }
+    },
+    {
+      "type": "unit.deleted",
+      "display_name": "Hub Unit Deleted",
+      "group": "catalog",
+      "description": "Fired when a hub catalog unit is deleted.",
+      "resource_type": "unit",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:units",
+      "required_any_permissions": [
+        "read:units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "hub_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Linked organization catalog unit UUID when present.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          },
+          "unit_id": {
+            "description": "Hub catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000014",
+        "type": "unit.deleted",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "unit",
+        "resource_id": "88888888-8888-4888-8888-888888888881",
+        "data": {
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "status": "inactive",
+          "unit_id": "88888888-8888-4888-8888-888888888881"
+        }
+      }
+    },
+    {
+      "type": "org_unit.created",
+      "display_name": "Organization Unit Created",
+      "group": "catalog",
+      "description": "Fired when an organization catalog unit is created.",
+      "resource_type": "org_unit",
+      "subscribable": true,
+      "hub_scoped": false,
+      "required_permission": "read:org_units",
+      "required_any_permissions": [
+        "read:org_units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "org_unit_id",
+          "organization_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Organization unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Organization catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "description": "Owning organization UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000015",
+        "type": "org_unit.created",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "resource_type": "org_unit",
+        "resource_id": "88888888-8888-4888-8888-888888888882",
+        "data": {
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "org_unit_id": "88888888-8888-4888-8888-888888888882",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "status": "active"
+        }
+      }
+    },
+    {
+      "type": "org_unit.updated",
+      "display_name": "Organization Unit Updated",
+      "group": "catalog",
+      "description": "Fired when an organization catalog unit is updated.",
+      "resource_type": "org_unit",
+      "subscribable": true,
+      "hub_scoped": false,
+      "required_permission": "read:org_units",
+      "required_any_permissions": [
+        "read:org_units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "org_unit_id",
+          "organization_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Organization unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Organization catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "description": "Owning organization UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000016",
+        "type": "org_unit.updated",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "resource_type": "org_unit",
+        "resource_id": "88888888-8888-4888-8888-888888888882",
+        "data": {
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "org_unit_id": "88888888-8888-4888-8888-888888888882",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "status": "active"
+        }
+      }
+    },
+    {
+      "type": "org_unit.deleted",
+      "display_name": "Organization Unit Deleted",
+      "group": "catalog",
+      "description": "Fired when an organization catalog unit is deleted.",
+      "resource_type": "org_unit",
+      "subscribable": true,
+      "hub_scoped": false,
+      "required_permission": "read:org_units",
+      "required_any_permissions": [
+        "read:org_units"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "org_unit_id",
+          "organization_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "description": "Unit kind.",
+            "type": "string",
+            "enum": [
+              "product",
+              "service"
+            ]
+          },
+          "name": {
+            "description": "Organization unit display name.",
+            "type": "string"
+          },
+          "org_unit_id": {
+            "description": "Organization catalog unit UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "description": "Owning organization UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Unit lifecycle status.",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "draft"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000017",
+        "type": "org_unit.deleted",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "resource_type": "org_unit",
+        "resource_id": "88888888-8888-4888-8888-888888888882",
+        "data": {
+          "kind": "product",
+          "name": "Cooking Gas 13kg",
+          "org_unit_id": "88888888-8888-4888-8888-888888888882",
+          "organization_id": "11111111-1111-4111-8111-111111111111",
+          "status": "inactive"
+        }
+      }
+    },
+    {
+      "type": "hub_client.joined",
+      "display_name": "Hub Client Joined",
+      "group": "clients",
+      "description": "Fired when a customer becomes a client of a hub.",
+      "resource_type": "hub_client",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:hub_clients",
+      "required_any_permissions": [
+        "read:hub_clients"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "hub_client_id",
+          "hub_id",
+          "customer_id",
+          "began",
+          "since"
+        ],
+        "properties": {
+          "began": {
+            "description": "How the customer became a client of the hub.",
+            "type": "string",
+            "enum": [
+              "purchase",
+              "invitation",
+              "self"
+            ]
+          },
+          "customer_id": {
+            "description": "Customer UUID (opaque identifier, no PII).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_client_id": {
+            "description": "Hub client relationship UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "left_at": {
+            "description": "UTC RFC3339Nano timestamp when the client left the hub, if applicable.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "since": {
+            "description": "UTC RFC3339Nano timestamp when the client relationship began.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000018",
+        "type": "hub_client.joined",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "hub_client",
+        "resource_id": "99999999-9999-4999-8999-999999999991",
+        "data": {
+          "began": "purchase",
+          "customer_id": "99999999-9999-4999-8999-999999999992",
+          "hub_client_id": "99999999-9999-4999-8999-999999999991",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "since": "2026-11-11T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "hub_client.left",
+      "display_name": "Hub Client Left",
+      "group": "clients",
+      "description": "Fired when a client leaves a hub.",
+      "resource_type": "hub_client",
+      "subscribable": true,
+      "hub_scoped": true,
+      "required_permission": "read:hub_clients",
+      "required_any_permissions": [
+        "read:hub_clients"
+      ],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "hub_client_id",
+          "hub_id",
+          "customer_id",
+          "began",
+          "since"
+        ],
+        "properties": {
+          "began": {
+            "description": "How the customer became a client of the hub.",
+            "type": "string",
+            "enum": [
+              "purchase",
+              "invitation",
+              "self"
+            ]
+          },
+          "customer_id": {
+            "description": "Customer UUID (opaque identifier, no PII).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_client_id": {
+            "description": "Hub client relationship UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "hub_id": {
+            "description": "Hub UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "left_at": {
+            "description": "UTC RFC3339Nano timestamp when the client left the hub, if applicable.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "since": {
+            "description": "UTC RFC3339Nano timestamp when the client relationship began.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000019",
+        "type": "hub_client.left",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "hub_id": "22222222-2222-4222-8222-222222222222",
+        "resource_type": "hub_client",
+        "resource_id": "99999999-9999-4999-8999-999999999991",
+        "data": {
+          "began": "purchase",
+          "customer_id": "99999999-9999-4999-8999-999999999992",
+          "hub_client_id": "99999999-9999-4999-8999-999999999991",
+          "hub_id": "22222222-2222-4222-8222-222222222222",
+          "left_at": "2026-12-11T12:00:00Z",
+          "since": "2026-11-11T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "webhook.test",
+      "display_name": "Webhook Test",
+      "group": "system",
+      "description": "Synthetic ping event emitted exclusively by POST /api/v1/organizations/{orgId}/integrations/{integrationId}/webhooks/{webhookId}/test.",
+      "resource_type": "webhook_endpoint",
+      "subscribable": false,
+      "hub_scoped": false,
+      "required_permission": null,
+      "required_any_permissions": [],
+      "data_schema": {
+        "type": "object",
+        "required": [
+          "endpoint_id",
+          "integration_id",
+          "message"
+        ],
+        "properties": {
+          "endpoint_id": {
+            "description": "Target webhook endpoint UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "integration_id": {
+            "description": "Owning integration UUID.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "description": "Synthetic test ping message.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "example_payload": {
+        "id": "01945000-0000-7000-8000-000000000020",
+        "type": "webhook.test",
+        "occurred_at": "2026-12-11T12:00:00Z",
+        "organization_id": "11111111-1111-4111-8111-111111111111",
+        "resource_type": "webhook_endpoint",
+        "resource_id": "44444444-4444-4444-8444-444444444444",
+        "data": {
+          "endpoint_id": "44444444-4444-4444-8444-444444444444",
+          "integration_id": "33333333-3333-4333-8333-333333333333",
+          "message": "Test webhook event from d.App Universe"
+        }
+      }
+    }
+  ],
+  "signing_test_vectors": [
+    {
+      "name": "valid_single_signature",
+      "description": "Valid single v1 HMAC-SHA256 signature verified with the active whsec_ secret within replay tolerance.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": true,
+      "expected_failure_reason": null
+    },
+    {
+      "name": "valid_dual_rotated_primary",
+      "description": "Dual-signed 24h secret-rotation overlap header (\"v1,<new> v1,<old>\") verified against the new primary whsec_ secret.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars= v1,pwP9oJjmuAGEDSin7QfABGXi0itTufGvBScDsgdqUYo="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": true,
+      "expected_failure_reason": null
+    },
+    {
+      "name": "valid_dual_rotated_secondary",
+      "description": "Dual-signed 24h secret-rotation overlap header (\"v1,<new> v1,<old>\") verified against the previous secondary whsec_ secret.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDI=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars= v1,pwP9oJjmuAGEDSin7QfABGXi0itTufGvBScDsgdqUYo="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": true,
+      "expected_failure_reason": null
+    },
+    {
+      "name": "invalid_wrong_secret",
+      "description": "Valid whsec_ secret with different key material must fail constant-time signature verification.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS13cm9uZy1zZWNyZXQta2V5OTk=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": false,
+      "expected_failure_reason": "signature_mismatch"
+    },
+    {
+      "name": "invalid_tampered_payload",
+      "description": "Modified raw JSON body after signing must fail constant-time signature verification.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":99900,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": false,
+      "expected_failure_reason": "signature_mismatch"
+    },
+    {
+      "name": "invalid_expired_timestamp",
+      "description": "Cryptographically valid signature whose webhook-timestamp is older than tolerance_seconds relative to now must be rejected for replay protection.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990701,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": false,
+      "expected_failure_reason": "timestamp_expired"
+    },
+    {
+      "name": "invalid_future_timestamp",
+      "description": "Cryptographically valid signature whose webhook-timestamp is further in the future than tolerance_seconds relative to now must be rejected.",
+      "secret": "whsec_ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990099,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": false,
+      "expected_failure_reason": "timestamp_future"
+    },
+    {
+      "name": "invalid_missing_whsec_prefix",
+      "description": "Raw base64 secret matching the signing key bytes but missing the mandatory whsec_ prefix must be rejected.",
+      "secret": "ZGFwcC11bml2ZXJzZS10ZXN0LXNlY3JldC1rZXktMDE=",
+      "webhook_id": "01945000-0000-7000-8000-000000000001",
+      "timestamp": 1796990400,
+      "now": 1796990460,
+      "tolerance_seconds": 300,
+      "headers": {
+        "webhook-id": "01945000-0000-7000-8000-000000000001",
+        "webhook-timestamp": "1796990400",
+        "webhook-signature": "v1,mgwaqZNWjUZqCwD700bfPwEJvilAZlsB7mjxz6N/Ars="
+      },
+      "payload": "{\"id\":\"01945000-0000-7000-8000-000000000001\",\"type\":\"order.paid\",\"occurred_at\":\"2026-12-11T12:00:00Z\",\"organization_id\":\"11111111-1111-4111-8111-111111111111\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"resource_type\":\"order\",\"resource_id\":\"55555555-5555-4555-8555-555555555551\",\"data\":{\"currency_code\":\"BRL\",\"hub_id\":\"22222222-2222-4222-8222-222222222222\",\"order_id\":\"55555555-5555-4555-8555-555555555551\",\"payment_id\":\"55555555-5555-4555-8555-555555555552\",\"previous_status\":\"processing\",\"status\":\"completed\",\"total_cent_amount\":15000,\"total_discounted_cent_amount\":13500}}",
+      "expected_valid": false,
+      "expected_failure_reason": "invalid_secret"
+    }
+  ]
+}
