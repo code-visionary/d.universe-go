@@ -1,0 +1,17 @@
+tag_prefix = "v"
+from_latest_tag = true
+ignore_merge_commits = true
+skip_untracked = true
+disable_changelog = true
+disable_bump_commit = true
+
+[commit_types]
+feat = { changelog_title = "Features", bump_minor = true }
+fix = { changelog_title = "Bug Fixes", bump_patch = true }
+chore = { changelog_title = "Chores", bump_patch = true }
+perf = { changelog_title = "Performance", bump_patch = true }
+refactor = { changelog_title = "Refactoring" }
+docs = { changelog_title = "Documentation" }
+ci = { changelog_title = "Continuous Integration" }
+test = { changelog_title = "Tests" }
+build = { changelog_title = "Build" }

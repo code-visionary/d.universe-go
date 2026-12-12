@@ -24,5 +24,15 @@ make check            # Run zero-deps, vet, test, and generated freshness checks
 
 ## Pull Requests
 
-- Use Conventional Commits for PR titles (e.g., `feat(core): ...`, `fix(webhooks): ...`).
+- Use Conventional Commits for PR titles (e.g., `feat(core): ...`, `fix(webhooks): ...`). The `PR Title` workflow (`.github/workflows/pr-title.yml`) enforces this format on non-draft pull requests with allowed types: `feat`, `fix`, `chore`, `docs`, `test`, `ci`, `build`, `refactor`, `perf`, `style`, and `revert`.
 - Keep changes well-tested with `-race` enabled and add regression tests for bug fixes.
+
+## Releases
+
+Releases are triggered manually from `main` via **Actions → Release → Run workflow** (`.github/workflows/release.yml`, `workflow_dispatch`):
+
+1. **Validate:** Runs `make check` and `golangci-lint` (root module and `tools/gen`) against `main`.
+2. **Tag:** Uses [Cocogitto](https://docs.cocogitto.io/) (`cog.toml`) to compute and push the next SemVer tag (`vX.Y.Z`) from Conventional Commits since the previous tag (`feat` → minor; `fix`, `chore`, `perf` → patch; `!` / `BREAKING CHANGE` → major). On a repository with no release tags yet, `first_release_version` (default `v0.1.0`) is tagged.
+3. **Publish:** Creates a GitHub Release with commit notes and warms `proxy.golang.org` so `pkg.go.dev` indexes the release promptly. If publishing fails or is cancelled after a new tag was created, the tag and partial release are automatically rolled back.
+
+Releases are tag-only (`disable_bump_commit = true`): `core.Version` resolves the module version dynamically at runtime from `runtime/debug.ReadBuildInfo()`, so no manual version-bump commit is needed.
