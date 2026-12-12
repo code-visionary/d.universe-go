@@ -1,0 +1,35 @@
+name: PR Title
+
+# Its own workflow so that editing a PR title re-runs the check without
+# re-running the project checks.
+on:
+  pull_request:
+    # Drafts skip the check; marking the PR ready runs it.
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+jobs:
+  validate:
+    name: Validate PR title
+    # Body-only edits leave the title as it was: nothing to check again.
+    if: (github.event.action != 'edited' || github.event.changes.title != null) && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Validate title
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern="^(feat|fix|chore|docs|test|ci|build|refactor|perf|style|revert)(\([a-z0-9._-]+\))?!?: .+"
+          if [[ "$PR_TITLE" =~ $pattern ]]; then
+            exit 0
+          fi
+
+          echo "PR title must use Conventional Commits."
+          echo "Examples:"
+          echo "  feat(core): add retry option"
+          echo "  fix(webhooks): handle rotated signatures"
+          echo "  feat(api)!: change client constructor"
+          exit 1
