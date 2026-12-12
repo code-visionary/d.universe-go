@@ -155,11 +155,7 @@
             "description": "Current order status.",
             "type": "string",
             "enum": [
-              "created",
-              "processing",
-              "completed",
-              "cancelled",
-              "expired"
+              "completed"
             ]
           },
           "total_cent_amount": {
@@ -252,11 +248,7 @@
             "description": "Current order status.",
             "type": "string",
             "enum": [
-              "created",
-              "processing",
-              "completed",
-              "cancelled",
-              "expired"
+              "cancelled"
             ]
           },
           "total_cent_amount": {
@@ -337,11 +329,7 @@
             "description": "Current order status.",
             "type": "string",
             "enum": [
-              "created",
-              "processing",
-              "completed",
-              "cancelled",
-              "expired"
+              "completed"
             ]
           },
           "total_cent_amount": {
