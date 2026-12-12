@@ -10,6 +10,9 @@ Thank you for contributing to the official **d. Universe** Go SDK monorepo (`git
 
 ## Development Commands
 
+Nix users can load the pinned Go, GNU Make, and `golangci-lint` toolchain with `nix develop`
+(or enable automatic loading via `echo "use flake" > .envrc && direnv allow`).
+
 ```bash
 make check-zero-deps  # Verify root go.mod has zero external dependencies
 make generate         # Regenerate api/types_gen.go and webhooks/events_gen.go
