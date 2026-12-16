@@ -1,5 +1,5 @@
 // Package api provides the official zero-dependency Go client and OpenAPI-synced
-// models for all 122 d. Universe public integration operations, built on
+// models for all 123 d. Universe public integration operations, built on
 // github.com/code-visionary/d.universe-go/core.
 package api
 

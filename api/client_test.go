@@ -562,3 +562,100 @@ func TestIteratorSnapshotsParamsHonorsInitialOffsetAndUnitsHubIDs(t *testing.T) 
 		t.Errorf("seenHubIDs = %v, want [hub-a hub-b]", seenHubIDs)
 	}
 }
+
+func TestFulfillmentsSetEstimatedDelivery(t *testing.T) {
+	eta := time.Date(2026, 12, 16, 22, 30, 0, 0, time.UTC)
+
+	t.Run("sends PUT with RFC3339 payload and decodes updated fulfillment", func(t *testing.T) {
+		var gotBody struct {
+			EstimatedDelivery string `json:"estimated_delivery"`
+		}
+		var calls atomic.Int32
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/oauth/token":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"access_token": "tok_eta",
+					"token_type":   "Bearer",
+					"expires_in":   900,
+				})
+			case r.Method == http.MethodPut && r.URL.Path == "/api/v1/fulfillments/ful-1/estimated-delivery":
+				calls.Add(1)
+				if r.Header.Get("Authorization") != "Bearer tok_eta" {
+					t.Errorf("Authorization = %q, want Bearer tok_eta", r.Header.Get("Authorization"))
+				}
+				if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+					t.Errorf("decode request body: %v", err)
+				}
+				_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":{"id":"ful-1","kind":"delivery","method":"express","status":"confirmed","estimated_delivery":"2026-12-16T22:30:00Z","max_unit_lead_time_minutes":30}}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		client := api.NewClient("cid", "csec", core.WithBaseURL(srv.URL))
+		got, err := client.Fulfillments.SetEstimatedDelivery(context.Background(), "ful-1", api.SetAdminFulfillmentEstimatedDeliveryRequest{
+			EstimatedDelivery: eta,
+		})
+		if err != nil {
+			t.Fatalf("SetEstimatedDelivery failed: %v", err)
+		}
+		if calls.Load() != 1 {
+			t.Errorf("calls = %d, want 1", calls.Load())
+		}
+		if gotBody.EstimatedDelivery != "2026-12-16T22:30:00Z" {
+			t.Errorf("sent estimated_delivery = %q, want 2026-12-16T22:30:00Z", gotBody.EstimatedDelivery)
+		}
+		if got.ID != "ful-1" || got.Method != "express" {
+			t.Errorf("unexpected fulfillment: %+v", got)
+		}
+		if got.EstimatedDelivery == nil || *got.EstimatedDelivery != "2026-12-16T22:30:00Z" {
+			t.Errorf("EstimatedDelivery = %v, want 2026-12-16T22:30:00Z", got.EstimatedDelivery)
+		}
+		if got.MaxUnitLeadTimeMinutes == nil || *got.MaxUnitLeadTimeMinutes != 30 {
+			t.Errorf("MaxUnitLeadTimeMinutes = %v, want 30", got.MaxUnitLeadTimeMinutes)
+		}
+	})
+
+	t.Run("maps 422 DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED to core.ErrValidation", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/oauth/token" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok_eta", "token_type": "Bearer", "expires_in": 900})
+				return
+			}
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"code":422,"message":"unprocessable entity","data":{"error":"estimated_delivery applies only to express deliveries","code":422,"key":"DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED"}}`))
+		}))
+		defer srv.Close()
+
+		client := api.NewClient("cid", "csec", core.WithBaseURL(srv.URL))
+		_, err := client.Fulfillments.SetEstimatedDelivery(context.Background(), "ful-1", api.SetAdminFulfillmentEstimatedDeliveryRequest{
+			EstimatedDelivery: eta,
+		})
+		if !errors.Is(err, core.ErrValidation) {
+			t.Fatalf("expected core.ErrValidation, got %v", err)
+		}
+		var apiErr *core.APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("expected *core.APIError, got %T", err)
+		}
+		if api.ErrorKey(apiErr.Key) != api.ErrorKeyDeliveryEstimatedDeliveryNotSupported {
+			t.Errorf("Key = %q, want %q", apiErr.Key, api.ErrorKeyDeliveryEstimatedDeliveryNotSupported)
+		}
+	})
+
+	t.Run("rejects empty or dot-segment fulfillment ID", func(t *testing.T) {
+		client := api.NewClient("cid", "csec", core.WithBaseURL("https://example.invalid"))
+		for _, badID := range []string{"", "   ", ".", ".."} {
+			if _, err := client.Fulfillments.SetEstimatedDelivery(context.Background(), badID, api.SetAdminFulfillmentEstimatedDeliveryRequest{
+				EstimatedDelivery: eta,
+			}); !errors.Is(err, api.ErrInvalidArgument) {
+				t.Errorf("SetEstimatedDelivery(%q) err = %v, want api.ErrInvalidArgument", badID, err)
+			}
+		}
+	})
+}

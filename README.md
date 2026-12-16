@@ -6,7 +6,7 @@
 Official open-source Go 1.23+ SDK for **d. Universe** — the public organization-scoped machine-to-machine integration platform for **d.App**.
 
 - **Zero third-party runtime dependencies** — standard library only across `core`, `webhooks`, and `api` (`go.mod` has zero external `require` lines).
-- **100% OpenAPI coverage (122/122 operations)** — ergonomic typed services synced automatically from `dapp-api-universe.yml`, plus a raw HTTP escape hatch (`client.DoRaw`).
+- **100% OpenAPI coverage (123/123 operations)** — ergonomic typed services synced automatically from `dapp-api-universe.yml`, plus a raw HTTP escape hatch (`client.DoRaw`).
 - **Production-hardened runtime** — concurrency-safe single-flight OAuth 2.0 `client_credentials` token caching, proactive 60s refresh, single transparent `401` retry on key/credential rotation, jittered exponential backoff honoring `Retry-After`, and strict idempotency retry safety.
 - **Native Go 1.23+ ergonomics** — lazy `iter.Seq2[T, error]` pagination, sentinel `*core.APIError` (`errors.Is` / `errors.As`), and constant-time Standard Webhooks (`whsec_`) verification for all 20 curated events.
 
@@ -16,7 +16,7 @@ Official open-source Go 1.23+ SDK for **d. Universe** — the public organizatio
 
 | Package | Import Path | Purpose |
 | --- | --- | --- |
-| **`api`** | `github.com/code-visionary/d.universe-go/api` | Full 122-operation typed client (`Orders`, `Stock`, `ExternalRefs`, `Catalog`, `Fulfillments`, `Agendas`, `Hubs`, `Settings`, `Clients`, `Finance`, `OAuth`), generated OpenAPI models, and `ErrorKey` constants |
+| **`api`** | `github.com/code-visionary/d.universe-go/api` | Full 123-operation typed client (`Orders`, `Stock`, `ExternalRefs`, `Catalog`, `Fulfillments`, `Agendas`, `Hubs`, `Settings`, `Clients`, `Finance`, `OAuth`), generated OpenAPI models, and `ErrorKey` constants |
 | **`webhooks`** | `github.com/code-visionary/d.universe-go/webhooks` | Standalone Standard Webhooks (`whsec_`) constant-time HMAC-SHA256 verifier, ±5m replay protection, 24h dual-signature rotation support, and typed payloads for all 20 curated events |
 | **`core`** | `github.com/code-visionary/d.universe-go/core` | Shareable runtime primitives: environment presets, single-flight OAuth 2.0 token manager, retry-safe HTTP transport, `*core.APIError` sentinels, Huma query/multipart helpers, and `Page[T]` / `iter.Seq2` pagination |
 
@@ -151,13 +151,13 @@ resp, err := client.DoRaw(ctx, core.Request{
 
 Functional options: `WithEnvironment`, `WithBaseURL`, `WithHTTPClient`, `WithMaxRetries`, `WithScopes`, `WithUserAgent`, `WithTimeout`, `WithClock`, `WithBaseBackoff`, `WithMaxBackoff`.
 
-## Service Surface (122 Operations)
+## Service Surface (123 Operations)
 
 - `client.Orders` (6 ops + `All`)
 - `client.Stock` (6 ops + `AllLowStock`, `AllMovements`)
 - `client.ExternalRefs` (4 ops + `All`)
 - `client.Catalog` (60 ops across `Categories`, `ContentCategories`, `Properties`, `Templates`, `OrgUnits`, `Units`, `UnitFulfillmentSettings`, `Variants`, `Prices`, and `Media` including 3-step presigned `UploadFile` and `UploadBytes`)
-- `client.Fulfillments` (13 ops + `All`, `AllRescheduleSlots`)
+- `client.Fulfillments` (14 ops + `All`, `AllRescheduleSlots`)
 - `client.Agendas` (5 ops + `AllForHub`)
 - `client.Hubs` (3 ops + `All`)
 - `client.Settings` (17 ops)
@@ -179,7 +179,7 @@ See [`examples/`](examples/):
 ```bash
 make check-zero-deps  # Enforce zero third-party dependencies in root go.mod
 make generate         # Regenerate api/types_gen.go & webhooks/events_gen.go from spec/
-make test             # Run go test -race (incl. 122/122 coverage & 8 webhook vectors)
+make test             # Run go test -race (incl. 100% OpenAPI coverage & 8 webhook vectors)
 make build-examples   # Verify all examples compile
 make check            # Run all local verification gates
 ```

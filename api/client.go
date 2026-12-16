@@ -15,7 +15,7 @@ import (
 // an empty path identifier.
 var ErrInvalidArgument = errors.New("d.universe api: invalid argument")
 
-// Client is the top-level d. Universe API client covering all 122 public
+// Client is the top-level d. Universe API client covering all 123 public
 // integration operations across 9 tags, plus a raw HTTP escape hatch.
 type Client struct {
 	transport *core.Transport

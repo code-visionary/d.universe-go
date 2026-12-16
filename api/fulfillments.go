@@ -8,7 +8,7 @@ import (
 	"github.com/code-visionary/d.universe-go/core"
 )
 
-// FulfillmentsService provides access to Fulfillment operations (13 operations).
+// FulfillmentsService provides access to Fulfillment operations (14 operations).
 type FulfillmentsService struct {
 	client *Client
 }
@@ -178,6 +178,20 @@ func (s *FulfillmentsService) Assign(ctx context.Context, id string, req AssignA
 	return doData[AdminFulfillment](ctx, s.client, core.Request{
 		Method: http.MethodPut,
 		Path:   "/api/v1/fulfillments/" + seg + "/assignee",
+		Body:   req,
+	})
+}
+
+// SetEstimatedDelivery sets or updates the estimated arrival timestamp on an express delivery
+// (PUT /api/v1/fulfillments/{id}/estimated-delivery, SetAdminFulfillmentEstimatedDelivery).
+func (s *FulfillmentsService) SetEstimatedDelivery(ctx context.Context, id string, req SetAdminFulfillmentEstimatedDeliveryRequest) (*AdminFulfillment, error) {
+	seg, err := pathSeg("id", id)
+	if err != nil {
+		return nil, err
+	}
+	return doData[AdminFulfillment](ctx, s.client, core.Request{
+		Method: http.MethodPut,
+		Path:   "/api/v1/fulfillments/" + seg + "/estimated-delivery",
 		Body:   req,
 	})
 }
