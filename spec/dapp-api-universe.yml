@@ -491,7 +491,11 @@ components:
           format: date-time
           type: string
         by:
-          description: The user who overrode.
+          description: The manager's user ID. Absent for an integration override.
+          format: uuid
+          type: string
+        by_integration_id:
+          description: The integration ID. Absent for a manager override.
           format: uuid
           type: string
         conflicts:
@@ -504,7 +508,6 @@ components:
             - array
             - "null"
       required:
-        - by
         - at
         - conflicts
       type: object
@@ -702,7 +705,7 @@ components:
           type: string
         conflict_override:
           $ref: "#/components/schemas/AdminConflictOverride"
-          description: Set when a manager let the booking through a buffer or unit capacity conflict.
+          description: Records a buffer or unit capacity override by a manager or an authorized integration.
         customer_address_id:
           type: string
         customer_address_snapshot:
@@ -743,6 +746,10 @@ components:
             - delivery
             - booking
           type: string
+        max_unit_lead_time_minutes:
+          description: "Express delivery only: longest unit lead_time_minutes among the delivery's units, surfaced as a preparation-time hint when setting estimated_delivery (ADR 0067)."
+          format: int64
+          type: integer
         metadata:
           $ref: "#/components/schemas/Metadata"
         method:
@@ -1078,7 +1085,7 @@ components:
           format: int64
           type: integer
         conflict_overridden:
-          description: A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when.
+          description: A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time.
           type: boolean
         customer_id:
           type: string
@@ -1205,7 +1212,7 @@ components:
           format: int64
           type: integer
         conflict_overridden:
-          description: A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when.
+          description: A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time.
           type: boolean
         customer_id:
           type: string
@@ -2056,6 +2063,10 @@ components:
           $ref: "#/components/schemas/Metadata"
         methods:
           $ref: "#/components/schemas/AdminHubSettingsByKindAdminHubSettingsMethodDetails"
+        scheduled_delivery_lead_time_minutes:
+          description: Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it.
+          format: int64
+          type: integer
         show_exact_stock_count:
           description: Whether shoppers see how many units are left of a variant low on stock. Off, they only see that it is low.
           type: boolean
@@ -2071,6 +2082,7 @@ components:
         - delivery_slot_capacity
         - booking_slot_capacity
         - customer_cancellation_cutoff_minutes
+        - scheduled_delivery_lead_time_minutes
         - booking_cleanup_gap_minutes
         - booking_before_buffer_minutes
         - booking_after_buffer_minutes
@@ -2710,7 +2722,7 @@ components:
             $ref: "#/components/schemas/AdminOrderPickingMark"
           type: array
         sales_rep_commission:
-          description: "What the sales rep earns on the order, informative only: no money moves. Null until the order is paid, or when the order's cart was not built by an active sales rep at the hub."
+          description: "What the sales rep earns on the order, informative only: no money moves. Null until payment or if no active sales rep was credited at this hub."
           oneOf:
             - $ref: "#/components/schemas/AdminSalesRepCommission"
             - type: "null"
@@ -4024,7 +4036,7 @@ components:
           minimum: 0
           type: integer
         sales_rep_user_id:
-          description: ID of the sales rep who built the order's guided cart.
+          description: ID of the sales rep credited for a guided cart, code or shared link.
           format: uuid
           type: string
         status:
@@ -5192,6 +5204,8 @@ components:
         - CONTENT_CATEGORY_KIND_MISMATCH
         - CONTENT_CATEGORY_MUST_BE_LEAF
         - CONTENT_CATEGORY_NOT_FOUND
+        - DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED
+        - DELIVERY_INVALID_ESTIMATED_DELIVERY
         - DELIVERY_INVALID_RECEIVER
         - DELIVERY_INVALID_STATUS_TRANSITION
         - DELIVERY_NOT_FOUND
@@ -5232,6 +5246,7 @@ components:
         - HUB_SETTINGS_INVALID_LOW_STOCK_THRESHOLD
         - HUB_SETTINGS_INVALID_METHOD
         - HUB_SETTINGS_INVALID_PRICE
+        - HUB_SETTINGS_INVALID_SCHEDULED_LEAD_TIME
         - HUB_SETTINGS_INVALID_SLOT_CAPACITY
         - HUB_SETTINGS_INVALID_SLOT_MINUTES
         - HUB_SETTINGS_INVALID_TIMEZONE
@@ -5469,6 +5484,8 @@ components:
         CONTENT_CATEGORY_KIND_MISMATCH: 400
         CONTENT_CATEGORY_MUST_BE_LEAF: 400
         CONTENT_CATEGORY_NOT_FOUND: 404
+        DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED: 422
+        DELIVERY_INVALID_ESTIMATED_DELIVERY: 400
         DELIVERY_INVALID_RECEIVER: 400
         DELIVERY_INVALID_STATUS_TRANSITION: 400
         DELIVERY_NOT_FOUND: 404
@@ -5509,6 +5526,7 @@ components:
         HUB_SETTINGS_INVALID_LOW_STOCK_THRESHOLD: 400
         HUB_SETTINGS_INVALID_METHOD: 400
         HUB_SETTINGS_INVALID_PRICE: 400
+        HUB_SETTINGS_INVALID_SCHEDULED_LEAD_TIME: 400
         HUB_SETTINGS_INVALID_SLOT_CAPACITY: 400
         HUB_SETTINGS_INVALID_SLOT_MINUTES: 400
         HUB_SETTINGS_INVALID_TIMEZONE: 400
@@ -8455,6 +8473,9 @@ components:
           type:
             - array
             - "null"
+        require_same_methods:
+          description: Reject a save that would create or delete methods. Send method and price versions to also detect edits.
+          type: boolean
       required:
         - methods
       type: object
@@ -8936,6 +8957,23 @@ components:
         - out_fee_fixed
         - out_fee_per_km
       type: object
+    SetAdminFulfillmentEstimatedDeliveryRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SetAdminFulfillmentEstimatedDeliveryRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        estimated_delivery:
+          description: Expected arrival timestamp in RFC 3339 format; must be strictly in the future (400 DELIVERY_INVALID_ESTIMATED_DELIVERY otherwise).
+          format: date-time
+          type: string
+      required:
+        - estimated_delivery
+      type: object
     SetAdminOrgUnitHubsRequest:
       additionalProperties: false
       properties:
@@ -9096,11 +9134,11 @@ components:
           format: int64
           type: integer
         delivery_after_buffer_minutes:
-          description: Minutes each scheduled or express delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
+          description: Minutes each scheduled delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
           format: int64
           type: integer
         delivery_before_buffer_minutes:
-          description: Minutes each delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
+          description: Minutes each slotted delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
           format: int64
           type: integer
         delivery_slot_capacity:
@@ -9124,8 +9162,12 @@ components:
           format: int64
           type: integer
         override:
-          description: With booking_capacity_source, the manager goes ahead through the upcoming bookings' buffer and unit capacity conflicts, after a 409 HUB_CAPACITY_SOURCE_CONFLICT listed them; each such booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch.
+          description: With booking_capacity_source, a manager or authorized integration can accept buffer and unit capacity conflicts listed in a 409 HUB_CAPACITY_SOURCE_CONFLICT. Each affected booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch.
           type: boolean
+        scheduled_delivery_lead_time_minutes:
+          description: Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it. Left out, the saved value stays.
+          format: int64
+          type: integer
         show_exact_stock_count:
           description: Whether shoppers see how many units are left of a variant low on stock. Left out, the saved value stays.
           type: boolean
@@ -10857,6 +10899,49 @@ paths:
       x-required-permission: update:deliveries
       x-required-permissions:
         - update:deliveries
+  /api/v1/fulfillments/{id}/estimated-delivery:
+    put:
+      description: |-
+        Sets or updates estimated_delivery on a confirmed or on_the_way express delivery (ADR 0067). estimated_delivery must be strictly in the future, or 400 DELIVERY_INVALID_ESTIMATED_DELIVERY. A booking or a non-express delivery returns 422 DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED. A delivery that is not confirmed or on_the_way returns 400 DELIVERY_INVALID_STATUS_TRANSITION. Requires update:deliveries scoped to the delivery's hub: admins and hub/city managers may set or update while confirmed or on_the_way; assigned delivery personnel may update only while on_the_way. Updating estimated_delivery emits fulfillment_updated, pushes delivery_estimated_delivery_updated to the customer, and refreshes the customer's Live Activity/Live Update when on_the_way.
+
+        **Required permission:** `update:deliveries`.
+      operationId: SetAdminFulfillmentEstimatedDelivery
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAdminFulfillmentEstimatedDeliveryRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEnvelopeAdminFulfillment"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegacyHumaErrorResult"
+          description: Error
+      security:
+        - OAuth2ClientCredentials:
+            - update:deliveries
+        - BearerAuth: []
+      summary: Set or update an express delivery ETA
+      tags:
+        - Fulfillments & Agendas
+      x-auth-kind: integration_permission
+      x-required-permission: update:deliveries
+      x-required-permissions:
+        - update:deliveries
   /api/v1/fulfillments/{id}/slot:
     patch:
       description: |-
@@ -11017,7 +11102,7 @@ paths:
   /api/v1/fulfillments/{id}/start-times:
     get:
       description: |-
-        Lists, soonest first, the start times on the hub-local day date that a confirmed booking can move to, keeping its duration and its frozen buffers: on agenda_id, or the agenda holding it, at a hub whose bookings hold agendas, and on the hub's booking capacity elsewhere. They run from now and none past the booking horizon; the units' lead time is not applied. Each has reasons, the conflicts a manager overrides to move the booking there (buffer, unit_capacity), empty when it fits. A time another booking occupies is not listed, and neither is the booking's own time on its own agenda. None is an empty list. An agenda that is inactive or does not perform the booking's services, or agenda_id at a hub booking on its own capacity, returns 400 AGENDA_NOT_ELIGIBLE. A booking that is not confirmed, or has started, returns 400 BOOKING_NOT_RESCHEDULABLE, and a delivery 422 FULFILLMENT_KIND_NOT_SUPPORTED. Requires update:bookings scoped to the booking's hub; attendants may not move bookings.
+        Lists, soonest first, the start times on the hub-local day date that a confirmed booking can move to, keeping its duration and its frozen buffers: on agenda_id, or the agenda holding it, at a hub whose bookings hold agendas, and on the hub's booking capacity elsewhere. They run from now and none past the booking horizon; the units' lead time is not applied. Each has reasons, the conflicts a manager or authorized integration must override to move the booking there (buffer, unit_capacity), empty when it fits. A time another booking occupies is not listed, and neither is the booking's own time on its own agenda. None is an empty list. An agenda that is inactive or does not perform the booking's services, or agenda_id at a hub booking on its own capacity, returns 400 AGENDA_NOT_ELIGIBLE. A booking that is not confirmed, or has started, returns 400 BOOKING_NOT_RESCHEDULABLE, and a delivery 422 FULFILLMENT_KIND_NOT_SUPPORTED. Requires update:bookings scoped to the booking's hub; attendants may not move bookings.
 
         **Required permission:** `update:bookings`.
       operationId: FindAdminBookingStartTimes
