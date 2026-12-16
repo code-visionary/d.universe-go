@@ -34,6 +34,8 @@ const (
 	ErrorKeyContentCategoryKindMismatch                    ErrorKey = "CONTENT_CATEGORY_KIND_MISMATCH"
 	ErrorKeyContentCategoryMustBeLeaf                      ErrorKey = "CONTENT_CATEGORY_MUST_BE_LEAF"
 	ErrorKeyContentCategoryNotFound                        ErrorKey = "CONTENT_CATEGORY_NOT_FOUND"
+	ErrorKeyDeliveryEstimatedDeliveryNotSupported          ErrorKey = "DELIVERY_ESTIMATED_DELIVERY_NOT_SUPPORTED"
+	ErrorKeyDeliveryInvalidEstimatedDelivery               ErrorKey = "DELIVERY_INVALID_ESTIMATED_DELIVERY"
 	ErrorKeyDeliveryInvalidReceiver                        ErrorKey = "DELIVERY_INVALID_RECEIVER"
 	ErrorKeyDeliveryInvalidStatusTransition                ErrorKey = "DELIVERY_INVALID_STATUS_TRANSITION"
 	ErrorKeyDeliveryNotFound                               ErrorKey = "DELIVERY_NOT_FOUND"
@@ -74,6 +76,7 @@ const (
 	ErrorKeyHubSettingsInvalidLowStockThreshold            ErrorKey = "HUB_SETTINGS_INVALID_LOW_STOCK_THRESHOLD"
 	ErrorKeyHubSettingsInvalidMethod                       ErrorKey = "HUB_SETTINGS_INVALID_METHOD"
 	ErrorKeyHubSettingsInvalidPrice                        ErrorKey = "HUB_SETTINGS_INVALID_PRICE"
+	ErrorKeyHubSettingsInvalidScheduledLeadTime            ErrorKey = "HUB_SETTINGS_INVALID_SCHEDULED_LEAD_TIME"
 	ErrorKeyHubSettingsInvalidSlotCapacity                 ErrorKey = "HUB_SETTINGS_INVALID_SLOT_CAPACITY"
 	ErrorKeyHubSettingsInvalidSlotMinutes                  ErrorKey = "HUB_SETTINGS_INVALID_SLOT_MINUTES"
 	ErrorKeyHubSettingsInvalidTimezone                     ErrorKey = "HUB_SETTINGS_INVALID_TIMEZONE"
@@ -458,9 +461,11 @@ type AdminCategoryProperty struct {
 
 type AdminConflictOverride struct {
 	At time.Time `json:"at"`
-	// By: The user who overrode.
-	By        string   `json:"by"`
-	Conflicts []string `json:"conflicts"`
+	// By: The manager's user ID. Absent for an integration override.
+	By *string `json:"by,omitempty"`
+	// ByIntegrationID: The integration ID. Absent for a manager override.
+	ByIntegrationID *string  `json:"by_integration_id,omitempty"`
+	Conflicts       []string `json:"conflicts"`
 }
 
 type AdminContentCategory struct {
@@ -527,7 +532,7 @@ type AdminFulfillment struct {
 	// CompletedAt: When a delivery was delivered (its delivery_ended_at) or a booking completed.
 	CompletedAt *string `json:"completed_at,omitempty"`
 	ConfirmedAt *string `json:"confirmed_at,omitempty"`
-	// ConflictOverride: Set when a manager let the booking through a buffer or unit capacity conflict.
+	// ConflictOverride: Records a buffer or unit capacity override by a manager or an authorized integration.
 	ConflictOverride        *AdminConflictOverride `json:"conflict_override,omitempty"`
 	CustomerAddressID       *string                `json:"customer_address_id,omitempty"`
 	CustomerAddressSnapshot *AdminAddress          `json:"customer_address_snapshot,omitempty"`
@@ -547,10 +552,12 @@ type AdminFulfillment struct {
 	HubAddressSnapshot *AdminAddress `json:"hub_address_snapshot,omitempty"`
 	HubID              string        `json:"hub_id"`
 	// HubName: Current name of the fulfillment's hub, embedded on every fulfillment read when the hub still exists.
-	HubName  *string  `json:"hub_name,omitempty"`
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind"`
-	Metadata Metadata `json:"metadata"`
+	HubName *string `json:"hub_name,omitempty"`
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	// MaxUnitLeadTimeMinutes: Express delivery only: longest unit lead_time_minutes among the delivery's units, surfaced as a preparation-time hint when setting estimated_delivery (ADR 0067).
+	MaxUnitLeadTimeMinutes *int64   `json:"max_unit_lead_time_minutes,omitempty"`
+	Metadata               Metadata `json:"metadata"`
 	// Method: A delivery is scheduled, express, pickup or sales_rep_pickup; a booking is in or out.
 	Method  string      `json:"method"`
 	Order   *AdminOrder `json:"order,omitempty"`
@@ -669,7 +676,7 @@ type AdminHubAgendaBookingCard struct {
 	AgendaID *string `json:"agenda_id"`
 	// BeforeBufferMinutes: Minutes the fulfillment blocks before start_at, frozen when it was reserved. Draw them as preparation time; the customer does not see them.
 	BeforeBufferMinutes int64 `json:"before_buffer_minutes"`
-	// ConflictOverridden: A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when.
+	// ConflictOverridden: A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time.
 	ConflictOverridden bool      `json:"conflict_overridden"`
 	CustomerID         string    `json:"customer_id"`
 	CustomerName       *string   `json:"customer_name"`
@@ -715,7 +722,7 @@ type AdminHubAgendaDeliveryCard struct {
 	AfterBufferMinutes int64 `json:"after_buffer_minutes"`
 	// BeforeBufferMinutes: Minutes the fulfillment blocks before start_at, frozen when it was reserved. Draw them as preparation time; the customer does not see them.
 	BeforeBufferMinutes int64 `json:"before_buffer_minutes"`
-	// ConflictOverridden: A manager let the booking through a buffer or unit capacity conflict; the fulfillment's conflict_override says who and when.
+	// ConflictOverridden: A manager or authorized integration overrode a buffer or unit capacity conflict. The fulfillment's conflict_override identifies the actor and time.
 	ConflictOverridden bool      `json:"conflict_overridden"`
 	CustomerID         string    `json:"customer_id"`
 	CustomerName       *string   `json:"customer_name"`
@@ -1050,6 +1057,8 @@ type AdminHubSettings struct {
 	LowStockThreshold int64                                                `json:"low_stock_threshold"`
 	Metadata          Metadata                                             `json:"metadata"`
 	Methods           *AdminHubSettingsByKindAdminHubSettingsMethodDetails `json:"methods,omitempty"`
+	// ScheduledDeliveryLeadTimeMinutes: Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it.
+	ScheduledDeliveryLeadTimeMinutes int64 `json:"scheduled_delivery_lead_time_minutes"`
 	// ShowExactStockCount: Whether shoppers see how many units are left of a variant low on stock. Off, they only see that it is low.
 	ShowExactStockCount bool                                          `json:"show_exact_stock_count"`
 	Timezone            string                                        `json:"timezone"`
@@ -1285,7 +1294,7 @@ type AdminOrder struct {
 	PaymentID  string   `json:"payment_id"`
 	// PickingMarks: The hub's picking marks on the order's line items, one per line item marked picked or out_of_stock. A line item of the order's cart without a mark is pending. Set them with PUT /api/v1/orders/{id}/line-items/{line_item_id}/picking.
 	PickingMarks []AdminOrderPickingMark `json:"picking_marks"`
-	// SalesRepCommission: What the sales rep earns on the order, informative only: no money moves. Null until the order is paid, or when the order's cart was not built by an active sales rep at the hub.
+	// SalesRepCommission: What the sales rep earns on the order, informative only: no money moves. Null until payment or if no active sales rep was credited at this hub.
 	SalesRepCommission *AdminSalesRepCommission `json:"sales_rep_commission"`
 	// Status: Reservation expiry sets expired without changing payment status; only late payment completion can leave expired.
 	Status string `json:"status"`
@@ -1713,7 +1722,7 @@ type AdminSalesRepCommission struct {
 	CurrencyCode string `json:"currency_code"`
 	// RateBps: The sales rep's rate at the hub when the order was paid, in basis points (1000 = 10%).
 	RateBps int64 `json:"rate_bps"`
-	// SalesRepUserID: ID of the sales rep who built the order's guided cart.
+	// SalesRepUserID: ID of the sales rep credited for a guided cart, code or shared link.
 	SalesRepUserID string `json:"sales_rep_user_id"`
 	// Status: earned: paid (completed) order. none: paid order was cancelled or refunded.
 	Status string `json:"status"`
@@ -2836,6 +2845,8 @@ type ReplaceAdminHubFulfillmentMethodPrice struct {
 
 type ReplaceAdminHubFulfillmentMethodsRequest struct {
 	Methods []ReplaceAdminHubFulfillmentMethod `json:"methods"`
+	// RequireSameMethods: Reject a save that would create or delete methods. Send method and price versions to also detect edits.
+	RequireSameMethods *bool `json:"require_same_methods,omitempty"`
 }
 
 type ReplaceAdminOrgUnitVariant struct {
@@ -3018,6 +3029,11 @@ type SaveAdminHubWorkAreaRequest struct {
 	Version *int64 `json:"version,omitempty"`
 }
 
+type SetAdminFulfillmentEstimatedDeliveryRequest struct {
+	// EstimatedDelivery: Expected arrival timestamp in RFC 3339 format; must be strictly in the future (400 DELIVERY_INVALID_ESTIMATED_DELIVERY otherwise).
+	EstimatedDelivery time.Time `json:"estimated_delivery"`
+}
+
 type SetAdminOrgUnitHubsRequest struct {
 	// HubIDs: Exact list of organization hub IDs that should carry this org unit; omitted currently-published hubs are unpublished.
 	HubIDs []string `json:"hub_ids"`
@@ -3066,9 +3082,9 @@ type UpdateAdminHubSettingsRequest struct {
 	BookingSlotMinutes       int64  `json:"booking_slot_minutes"`
 	// CustomerCancellationCutoffMinutes: Minutes before the earliest delivery or booking window until which a customer may cancel a paid order with a full refund, 0 to 10080. Left out, the saved value stays.
 	CustomerCancellationCutoffMinutes *int64 `json:"customer_cancellation_cutoff_minutes,omitempty"`
-	// DeliveryAfterBufferMinutes: Minutes each scheduled or express delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
+	// DeliveryAfterBufferMinutes: Minutes each scheduled delivery blocks after its window, 0 to 1440. Left out, the saved value stays.
 	DeliveryAfterBufferMinutes *int64 `json:"delivery_after_buffer_minutes,omitempty"`
-	// DeliveryBeforeBufferMinutes: Minutes each delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
+	// DeliveryBeforeBufferMinutes: Minutes each slotted delivery blocks before its window, 0 to 1440. Left out, the saved value stays.
 	DeliveryBeforeBufferMinutes *int64 `json:"delivery_before_buffer_minutes,omitempty"`
 	DeliverySlotCapacity        int64  `json:"delivery_slot_capacity"`
 	DeliverySlotMinutes         int64  `json:"delivery_slot_minutes"`
@@ -3079,8 +3095,10 @@ type UpdateAdminHubSettingsRequest struct {
 	HubID              string `json:"hub_id"`
 	// LowStockThreshold: A tracked variant whose available stock is at or below this many units is low on stock; 0 turns the alert off. Left out, the saved value stays.
 	LowStockThreshold *int64 `json:"low_stock_threshold,omitempty"`
-	// Override: With booking_capacity_source, the manager goes ahead through the upcoming bookings' buffer and unit capacity conflicts, after a 409 HUB_CAPACITY_SOURCE_CONFLICT listed them; each such booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch.
+	// Override: With booking_capacity_source, a manager or authorized integration can accept buffer and unit capacity conflicts listed in a 409 HUB_CAPACITY_SOURCE_CONFLICT. Each affected booking records the override. A booking with an occupied conflict still refuses the switch. Ignored without a switch.
 	Override *bool `json:"override,omitempty"`
+	// ScheduledDeliveryLeadTimeMinutes: Minimum advance notice in minutes before a scheduled delivery slot may start, 0 to 10080 (ADR 0067). Applies to scheduled deliveries only; pickups and bookings are not bound by it. Left out, the saved value stays.
+	ScheduledDeliveryLeadTimeMinutes *int64 `json:"scheduled_delivery_lead_time_minutes,omitempty"`
 	// ShowExactStockCount: Whether shoppers see how many units are left of a variant low on stock. Left out, the saved value stays.
 	ShowExactStockCount *bool  `json:"show_exact_stock_count,omitempty"`
 	Timezone            string `json:"timezone"`

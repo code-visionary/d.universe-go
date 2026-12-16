@@ -83,7 +83,7 @@ func TestGenerateWebhookEventsDeterministicAndValidGo(t *testing.T) {
 	}
 }
 
-func TestOpenAPISpecHas122UniqueOperations(t *testing.T) {
+func TestOpenAPISpecHasUniqueOperations(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "spec", "dapp-api-universe.yml"))
 	if err != nil {
 		t.Fatalf("read spec: %v", err)

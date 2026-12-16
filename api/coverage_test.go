@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/code-visionary/d.universe-go/api"
 	"github.com/code-visionary/d.universe-go/core"
@@ -130,10 +131,10 @@ func matchSpecTemplate(reqPath string, templates []string) (string, bool) {
 	return best, best != ""
 }
 
-// TestOpenAPI122OperationCoverage parses spec/dapp-api-universe.yml and invokes
+// TestOpenAPIOperationCoverage parses spec/dapp-api-universe.yml and invokes
 // every single typed service method on api.Client against a recording httptest.Server,
-// guaranteeing 100% (122/122) live HTTP method + path coverage with zero drift.
-func TestOpenAPI122OperationCoverage(t *testing.T) {
+// guaranteeing 100% live HTTP method + path coverage with zero drift.
+func TestOpenAPIOperationCoverage(t *testing.T) {
 	specPath := filepath.Join("..", "spec", "dapp-api-universe.yml")
 	specOps := parseSpecOperations(t, specPath)
 	if len(specOps) == 0 {
@@ -316,7 +317,7 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 	_, err = client.Settings.ListWorkAreaCities(ctx, "hub-1")
 	mustOK("Settings.ListWorkAreaCities", err)
 
-	// 9. Fulfillments (13 ops)
+	// 9. Fulfillments (14 ops)
 	_, err = client.Fulfillments.List(ctx, &api.ListFulfillmentsParams{Limit: 10})
 	mustOK("Fulfillments.List", err)
 	_, err = client.Fulfillments.GetCurrentByAssignee(ctx, "usr-1")
@@ -331,6 +332,10 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 	mustOK("Fulfillments.MoveBooking", err)
 	_, err = client.Fulfillments.Assign(ctx, "ful-1", api.AssignAdminFulfillmentRequest{})
 	mustOK("Fulfillments.Assign", err)
+	_, err = client.Fulfillments.SetEstimatedDelivery(ctx, "ful-1", api.SetAdminFulfillmentEstimatedDeliveryRequest{
+		EstimatedDelivery: time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC),
+	})
+	mustOK("Fulfillments.SetEstimatedDelivery", err)
 	_, err = client.Fulfillments.RescheduleDelivery(ctx, "ful-1", api.RescheduleAdminDeliveryRequest{})
 	mustOK("Fulfillments.RescheduleDelivery", err)
 	_, err = client.Fulfillments.FindRescheduleSlots(ctx, "ful-1", &api.FindRescheduleSlotsParams{})
@@ -491,7 +496,7 @@ func TestOpenAPI122OperationCoverage(t *testing.T) {
 	_, err = client.Catalog.Media.Update(ctx, "med-1", api.UpdateAdminMediaRequest{})
 	mustOK("Catalog.Media.Update", err)
 
-	// Assert 100% (122/122) coverage with zero uncovered or unmatched routes.
+	// Assert 100% coverage with zero uncovered or unmatched routes.
 	mu.Lock()
 	defer mu.Unlock()
 
