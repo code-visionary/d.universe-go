@@ -5,36 +5,55 @@ on:
     types:
       - universe-spec-updated
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Git ref or SHA in code-visionary/dapp-api to sync from (default: main)"
-        required: false
-        default: "main"
-        type: string
 
 concurrency:
   group: sync-spec
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  sync:
-    name: Sync OpenAPI & Webhooks Contracts
+  regenerate:
+    name: Regenerate Go Types & Webhooks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      validated: ${{ steps.validate.outputs.ok }}
     env:
-      DISPATCH_SHA: ${{ github.event.client_payload.sha }}
-      INPUT_REF: ${{ inputs.ref }}
-      DAPP_API_TOKEN: ${{ secrets.DAPP_API_READ_TOKEN }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SYNC_BRANCH: ${{ github.event.client_payload.branch || 'chore/sync-universe-spec' }}
+      SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'code-visionary/dapp-api' }}
+      SOURCE_SHA: ${{ github.event.client_payload.sha || '' }}
     steps:
-      - name: Checkout
+      - name: Validate sync dispatch inputs
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${SYNC_BRANCH}" != "chore/sync-universe-spec" ]]; then
+            echo "::error::Untrusted sync branch '${SYNC_BRANCH}' (only 'chore/sync-universe-spec' is allowed)."
+            exit 1
+          fi
+
+          if [[ "${SOURCE_REPO}" != "code-visionary/dapp-api" ]]; then
+            echo "::error::Untrusted source_repo '${SOURCE_REPO}' (only 'code-visionary/dapp-api' is allowed)."
+            exit 1
+          fi
+
+          if [[ -n "${SOURCE_SHA}" ]] && [[ ! "${SOURCE_SHA}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::Invalid source sha '${SOURCE_SHA}'."
+            exit 1
+          fi
+
+          echo "ok=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout sync branch
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: chore/sync-universe-spec
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -42,90 +61,98 @@ jobs:
           go-version: "1.24"
           cache: true
 
-      - name: Sync spec contracts and regenerate Go code
+      - name: Regenerate Go code locally from pushed spec contracts
+        run: make generate
+
+      - name: Commit and push regenerated files
         shell: bash
         run: |
           set -euo pipefail
+          generated_paths=(
+            api/types_gen.go
+            webhooks/events_gen.go
+          )
 
-          spec_ref="${DISPATCH_SHA:-${INPUT_REF:-main}}"
-          if [[ -z "${spec_ref}" ]]; then
-            spec_ref="main"
+          if git diff --quiet -- "${generated_paths[@]}" \
+            && [[ -z "$(git status --porcelain -- "${generated_paths[@]}")" ]]; then
+            echo "Generated Go files are already up to date with spec/."
+            exit 0
           fi
-          if [[ ! "${spec_ref}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "${spec_ref}" == *".."* ]] || [[ "${spec_ref}" == *"//"* ]]; then
-            echo "::error::Invalid spec ref '${spec_ref}'"
-            exit 1
-          fi
-          echo "SPEC_REF=${spec_ref}" >> "${GITHUB_ENV}"
-
-          make sync-spec SPEC_REF="${spec_ref}"
-
-      - name: Detect changes
-        id: changes
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- spec/ api/types_gen.go webhooks/events_gen.go; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            echo "No spec or generated code changes detected."
-          else
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-            git status --short
-          fi
-
-      - name: Commit synced contracts and regenerated code
-        if: steps.changes.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          branch="chore/sync-universe-spec"
-          short_ref="${SPEC_REF:0:12}"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git checkout -B "${branch}"
-          git add spec/dapp-api-universe.yml spec/dapp-api-universe-webhooks.json api/types_gen.go webhooks/events_gen.go
-          git commit -m "chore(spec): sync d. Universe OpenAPI and webhooks contracts (${short_ref})"
+          short_sha="${SOURCE_SHA:0:12}"
+          commit_msg="chore(spec): regenerate Go types and webhook events"
+          if [[ -n "${short_sha}" ]]; then
+            commit_msg="${commit_msg} (${short_sha})"
+          fi
 
-      - name: Run full verification suite
-        id: verify
-        if: steps.changes.outputs.changed == 'true'
-        continue-on-error: true
-        run: make check
+          git add -- "${generated_paths[@]}"
+          git commit -m "${commit_msg}"
+          git push origin "HEAD:refs/heads/chore/sync-universe-spec"
 
-      - name: Push branch and open or update sync pull request
-        if: steps.changes.outputs.changed == 'true'
-        env:
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+  ci:
+    name: Verify Sync Branch
+    needs: regenerate
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: chore/sync-universe-spec
+
+  report:
+    name: Update Sync Pull Request Status
+    needs: [regenerate, ci]
+    if: always() && needs.regenerate.outputs.validated == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'code-visionary/dapp-api' }}
+      SOURCE_SHA: ${{ github.event.client_payload.sha || '' }}
+      REGENERATE_RESULT: ${{ needs.regenerate.result }}
+      CI_RESULT: ${{ needs.ci.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Update sync pull request body
         shell: bash
         run: |
           set -euo pipefail
-          branch="chore/sync-universe-spec"
-          short_ref="${SPEC_REF:0:12}"
-
-          git push --force-with-lease origin "${branch}"
-
-          status_note="All local verification checks (\`make check\`) passed."
-          if [[ "${VERIFY_OUTCOME}" != "success" ]]; then
-            status_note="Verification (\`make check\`) failed — new or renamed OpenAPI operations likely require wiring in \`api/\` before merge."
-          fi
-
-          pr_body="Automated sync triggered by \`universe-spec-updated\` from \`code-visionary/dapp-api\` (\`${SPEC_REF}\`). Regenerated \`api/types_gen.go\` and \`webhooks/events_gen.go\`. ${status_note}"
-
-          existing=$(gh pr list --head "${branch}" --base main --state open --json number -q '.[0].number // empty')
+          existing="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head chore/sync-universe-spec --base main --state open --json number,isCrossRepository -q '[.[] | select(.isCrossRepository == false)][0].number // empty')"
           if [[ -z "${existing}" ]]; then
-            gh pr create \
-              --base main \
-              --head "${branch}" \
-              --title "chore(spec): sync d. Universe contracts (${short_ref})" \
-              --body "${pr_body}"
-          else
-            gh pr edit "${existing}" --body "${pr_body}"
-            echo "Updated existing sync PR #${existing}."
+            echo "::warning::No open same-repo pull request found for chore/sync-universe-spec; skipping PR body update."
+            exit 0
           fi
 
-      - name: Enforce verification result
-        if: steps.changes.outputs.changed == 'true' && steps.verify.outcome != 'success'
+          source_label="${SOURCE_REPO}"
+          if [[ -n "${SOURCE_SHA}" ]]; then
+            source_label="${SOURCE_REPO}@${SOURCE_SHA}"
+          fi
+
+          if [[ "${REGENERATE_RESULT}" == "success" && "${CI_RESULT}" == "success" ]]; then
+            status_note="All automated CI checks (Go 1.23 & 1.24 \`make check\` and \`golangci-lint\`) passed ([workflow run](${RUN_URL}))."
+          elif [[ "${REGENERATE_RESULT}" != "success" ]]; then
+            status_note="Regeneration or push failed before CI could run. See [workflow run](${RUN_URL})."
+          else
+            status_note="Automated CI (\`make check\` / \`golangci-lint\`) failed — new or renamed OpenAPI operations likely require wiring in \`api/\` before merge. See [workflow run](${RUN_URL})."
+          fi
+
+          pr_body=$(cat <<EOF
+          Automated contract sync from \`${source_label}\`.
+
+          - OpenAPI spec: \`spec/dapp-api-universe.yml\` -> \`api/types_gen.go\`
+          - Webhooks contract: \`spec/dapp-api-universe-webhooks.json\` -> \`webhooks/events_gen.go\`
+
+          ${status_note}
+          EOF
+          )
+
+          gh pr edit "${existing}" --repo "${GITHUB_REPOSITORY}" --body "${pr_body}"
+          echo "Updated sync PR #${existing}."
+
+      - name: Enforce sync and CI result
+        if: needs.regenerate.result != 'success' || needs.ci.result != 'success'
         run: |
-          echo "::error::Spec sync PR was opened/updated, but make check failed (likely new or modified OpenAPI operations require api/ service updates)."
+          echo "::error::Spec sync PR was updated, but regeneration or CI failed. See workflow logs."
           exit 1
