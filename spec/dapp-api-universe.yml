@@ -918,7 +918,7 @@ components:
         name:
           type: string
         organization_id:
-          description: Owning organization when attached (ADR 0059); omitted for standalone hubs.
+          description: Owning organization of this hub (ADR 0059, ADR 0070).
           format: uuid
           type: string
         phone:
@@ -938,6 +938,7 @@ components:
         - address
         - city_id
         - manager_id
+        - organization_id
         - content_category_ids
         - metadata
       type: object

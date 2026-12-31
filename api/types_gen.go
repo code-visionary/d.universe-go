@@ -618,9 +618,9 @@ type AdminHub struct {
 	ManagerID     string                 `json:"manager_id"`
 	Metadata      Metadata               `json:"metadata"`
 	Name          string                 `json:"name"`
-	// OrganizationID: Owning organization when attached (ADR 0059); omitted for standalone hubs.
-	OrganizationID *string `json:"organization_id,omitempty"`
-	Phone          string  `json:"phone"`
+	// OrganizationID: Owning organization of this hub (ADR 0059, ADR 0070).
+	OrganizationID string `json:"organization_id"`
+	Phone          string `json:"phone"`
 	// Slug: Names the hub in share links, /hubs/{slug}. Set from the name when the hub is created and kept when it is renamed.
 	Slug   *string `json:"slug,omitempty"`
 	Status string  `json:"status"`
