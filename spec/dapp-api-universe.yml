@@ -911,7 +911,11 @@ components:
           type: string
         manager:
           $ref: "#/components/schemas/UserSummary"
+          deprecated: true
+          description: "Deprecated (ADR 0072): always omitted. Use hub_personnel and organization members instead."
         manager_id:
+          deprecated: true
+          description: "Deprecated (ADR 0072): always empty. Use hub_personnel (role=manager) and organization members (role=org_admin) instead."
           type: string
         metadata:
           $ref: "#/components/schemas/Metadata"
