@@ -659,3 +659,49 @@ func TestFulfillmentsSetEstimatedDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestHubsGetRequiredOrganizationID(t *testing.T) {
+	const wantOrgID = "11111111-1111-4111-8111-111111111111"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/oauth/token":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": "tok_hub",
+				"token_type":   "Bearer",
+				"expires_in":   900,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/hubs/hub-1":
+			_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":{"id":"hub-1","status":"active","name":"Central Hub","organization_id":"` + wantOrgID + `"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := api.NewClient("cid", "csec", core.WithBaseURL(srv.URL))
+	hub, err := client.Hubs.Get(context.Background(), "hub-1")
+	if err != nil {
+		t.Fatalf("Hubs.Get failed: %v", err)
+	}
+	if hub.ID != "hub-1" {
+		t.Errorf("hub.ID = %q, want hub-1", hub.ID)
+	}
+	// Compile-time and runtime check that OrganizationID is a non-pointer string (ADR 0070).
+	if hub.OrganizationID != wantOrgID {
+		t.Errorf("hub.OrganizationID = %q, want %q", hub.OrganizationID, wantOrgID)
+	}
+
+	raw, err := json.Marshal(api.AdminHub{ID: "hub-1"})
+	if err != nil {
+		t.Fatalf("json.Marshal(AdminHub) failed: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("json.Unmarshal(AdminHub) failed: %v", err)
+	}
+	if _, ok := fields["organization_id"]; !ok {
+		t.Errorf("marshaled AdminHub missing required organization_id key: %s", raw)
+	}
+}
