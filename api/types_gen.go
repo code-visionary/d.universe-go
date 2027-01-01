@@ -1124,15 +1124,30 @@ type AdminHubSettingsWindow struct {
 	StartLocalTime string   `json:"start_local_time"`
 }
 
+type AdminHubStatementCommissionBasis struct {
+	// CommissionBps: Applied platform commission rate in basis points (e.g. 990 = 9.9%).
+	CommissionBps int64 `json:"commission_bps"`
+	// CommissionSource: Rule that determined the platform commission: hub_override (explicit manual hub_finance_account.commission_bps), plan_included (0% within plan allowance), or plan_starter_excess (9.9% Starter excess-order commission above 15 × active hubs).
+	CommissionSource string `json:"commission_source"`
+	// OrdersInMonth: Completed orders in the America/Sao_Paulo calendar month (including this order) when evaluated against a Starter allowance.
+	OrdersInMonth *int64 `json:"orders_in_month,omitempty"`
+	// OrdersIncluded: Pooled monthly included orders allowance (15 × max(1, active_hubs), or custom override) when evaluated.
+	OrdersIncluded *int64 `json:"orders_included,omitempty"`
+	// PlanCode: Organization plan code active when the sale was captured.
+	PlanCode string `json:"plan_code"`
+}
+
 type AdminHubStatementLine struct {
-	AvailableAt time.Time                  `json:"available_at"`
-	Commission  Money                      `json:"commission"`
-	CreatedAt   time.Time                  `json:"created_at"`
-	Fee         Money                      `json:"fee"`
-	Gross       Money                      `json:"gross"`
-	ID          string                     `json:"id"`
-	Net         Money                      `json:"net"`
-	Reference   AdminHubStatementReference `json:"reference"`
+	AvailableAt time.Time `json:"available_at"`
+	Commission  Money     `json:"commission"`
+	// CommissionBasis: Applied plan rule and commission basis recorded on sale_captured postings (ADR 0071). Absent on non-sale postings and historical rows without metadata.
+	CommissionBasis *AdminHubStatementCommissionBasis `json:"commission_basis,omitempty"`
+	CreatedAt       time.Time                         `json:"created_at"`
+	Fee             Money                             `json:"fee"`
+	Gross           Money                             `json:"gross"`
+	ID              string                            `json:"id"`
+	Net             Money                             `json:"net"`
+	Reference       AdminHubStatementReference        `json:"reference"`
 	// Sale: The customer payment behind a sale, refund or chargeback line. Absent on withdrawal lines and in the CSV export.
 	Sale              *AdminHubStatementSale `json:"sale,omitempty"`
 	SaleTransactionID *string                `json:"sale_transaction_id,omitempty"`
