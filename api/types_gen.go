@@ -67,9 +67,9 @@ const (
 	ErrorKeyHubSettingsDuplicateMethod                     ErrorKey = "HUB_SETTINGS_DUPLICATE_METHOD"
 	ErrorKeyHubSettingsExceptionConflict                   ErrorKey = "HUB_SETTINGS_EXCEPTION_CONFLICT"
 	ErrorKeyHubSettingsExceptionNotFound                   ErrorKey = "HUB_SETTINGS_EXCEPTION_NOT_FOUND"
+	ErrorKeyHubSettingsInvalidBuffer                       ErrorKey = "HUB_SETTINGS_INVALID_BUFFER"
 	ErrorKeyHubSettingsInvalidCancellationCutoff           ErrorKey = "HUB_SETTINGS_INVALID_CANCELLATION_CUTOFF"
 	ErrorKeyHubSettingsInvalidCapacitySource               ErrorKey = "HUB_SETTINGS_INVALID_CAPACITY_SOURCE"
-	ErrorKeyHubSettingsInvalidCleanupGap                   ErrorKey = "HUB_SETTINGS_INVALID_CLEANUP_GAP"
 	ErrorKeyHubSettingsInvalidDayOfWeek                    ErrorKey = "HUB_SETTINGS_INVALID_DAY_OF_WEEK"
 	ErrorKeyHubSettingsInvalidKind                         ErrorKey = "HUB_SETTINGS_INVALID_KIND"
 	ErrorKeyHubSettingsInvalidLocalDate                    ErrorKey = "HUB_SETTINGS_INVALID_LOCAL_DATE"
@@ -1030,16 +1030,14 @@ type AdminHubSalesRepCommissions struct {
 }
 
 type AdminHubSettings struct {
-	// BookingAfterBufferMinutes: Minutes each booking blocks after its end, 0 to 1440, unless its unit sets its own. It took over the cleanup gap.
+	// BookingAfterBufferMinutes: Minutes each booking blocks after its end, 0 to 1440, unless its unit sets its own.
 	BookingAfterBufferMinutes int64 `json:"booking_after_buffer_minutes"`
 	// BookingBeforeBufferMinutes: Minutes each booking blocks before its start, 0 to 1440, unless its unit sets its own. Not part of the booking: customers see its start and end only.
 	BookingBeforeBufferMinutes int64 `json:"booking_before_buffer_minutes"`
 	// BookingCapacitySource: What holds the hub's bookings: hub, its booking slot capacity, or agendas, one booking at a time on each of its agendas (booking_slot_capacity is then ignored).
 	BookingCapacitySource string `json:"booking_capacity_source"`
-	// BookingCleanupGapMinutes: Deprecated: the same as booking_after_buffer_minutes, which took it over (ADR 0046).
-	BookingCleanupGapMinutes int64 `json:"booking_cleanup_gap_minutes"`
-	BookingSlotCapacity      int64 `json:"booking_slot_capacity"`
-	BookingSlotMinutes       int64 `json:"booking_slot_minutes"`
+	BookingSlotCapacity   int64  `json:"booking_slot_capacity"`
+	BookingSlotMinutes    int64  `json:"booking_slot_minutes"`
 	// CustomerCancellationCutoffMinutes: Minutes before the earliest delivery or booking window until which a customer may cancel a paid order with a full refund. Admins and hub managers are not bound by it.
 	CustomerCancellationCutoffMinutes int64 `json:"customer_cancellation_cutoff_minutes"`
 	// DeliveryAfterBufferMinutes: Minutes each delivery blocks after its window, 0 to 1440, unless one of its units sets its own; a delivery takes the largest among its units. Pickups take none.
@@ -1126,15 +1124,30 @@ type AdminHubSettingsWindow struct {
 	StartLocalTime string   `json:"start_local_time"`
 }
 
+type AdminHubStatementCommissionBasis struct {
+	// CommissionBps: Applied platform commission rate in basis points (e.g. 990 = 9.9%).
+	CommissionBps int64 `json:"commission_bps"`
+	// CommissionSource: Rule that determined the platform commission: hub_override (explicit manual hub_finance_account.commission_bps), plan_included (0% within plan allowance), or plan_starter_excess (9.9% Starter excess-order commission above 15 × active hubs).
+	CommissionSource string `json:"commission_source"`
+	// OrdersInMonth: Completed orders in the America/Sao_Paulo calendar month (including this order) when evaluated against a Starter allowance.
+	OrdersInMonth *int64 `json:"orders_in_month,omitempty"`
+	// OrdersIncluded: Pooled monthly included orders allowance (15 × max(1, active_hubs), or custom override) when evaluated.
+	OrdersIncluded *int64 `json:"orders_included,omitempty"`
+	// PlanCode: Organization plan code active when the sale was captured.
+	PlanCode string `json:"plan_code"`
+}
+
 type AdminHubStatementLine struct {
-	AvailableAt time.Time                  `json:"available_at"`
-	Commission  Money                      `json:"commission"`
-	CreatedAt   time.Time                  `json:"created_at"`
-	Fee         Money                      `json:"fee"`
-	Gross       Money                      `json:"gross"`
-	ID          string                     `json:"id"`
-	Net         Money                      `json:"net"`
-	Reference   AdminHubStatementReference `json:"reference"`
+	AvailableAt time.Time `json:"available_at"`
+	Commission  Money     `json:"commission"`
+	// CommissionBasis: Applied plan rule and commission basis recorded on sale_captured postings (ADR 0071). Absent on non-sale postings and historical rows without metadata.
+	CommissionBasis *AdminHubStatementCommissionBasis `json:"commission_basis,omitempty"`
+	CreatedAt       time.Time                         `json:"created_at"`
+	Fee             Money                             `json:"fee"`
+	Gross           Money                             `json:"gross"`
+	ID              string                            `json:"id"`
+	Net             Money                             `json:"net"`
+	Reference       AdminHubStatementReference        `json:"reference"`
 	// Sale: The customer payment behind a sale, refund or chargeback line. Absent on withdrawal lines and in the CSV export.
 	Sale              *AdminHubStatementSale `json:"sale,omitempty"`
 	SaleTransactionID *string                `json:"sale_transaction_id,omitempty"`
@@ -3078,10 +3091,8 @@ type UpdateAdminHubSettingsRequest struct {
 	BookingBeforeBufferMinutes *int64 `json:"booking_before_buffer_minutes,omitempty"`
 	// BookingCapacitySource: What holds the hub's bookings. Switching to agendas places every upcoming pending or confirmed booking on an agenda, earliest first, as any attendant (409 HUB_HAS_NO_ACTIVE_AGENDAS with no active agenda). Switching to hub takes them off their agendas and checks them against booking_slot_capacity. When a booking does not fit, nothing changes: 409 HUB_CAPACITY_SOURCE_CONFLICT with metadata.conflicts, each with its reasons (occupied, buffer, unit_capacity) and whether it is overridable. Left out, the saved value stays.
 	BookingCapacitySource *string `json:"booking_capacity_source,omitempty"`
-	// BookingCleanupGapMinutes: Deprecated: sets booking_after_buffer_minutes when that is left out. Left out, the saved value stays.
-	BookingCleanupGapMinutes *int64 `json:"booking_cleanup_gap_minutes,omitempty"`
-	BookingSlotCapacity      int64  `json:"booking_slot_capacity"`
-	BookingSlotMinutes       int64  `json:"booking_slot_minutes"`
+	BookingSlotCapacity   int64   `json:"booking_slot_capacity"`
+	BookingSlotMinutes    int64   `json:"booking_slot_minutes"`
 	// CustomerCancellationCutoffMinutes: Minutes before the earliest delivery or booking window until which a customer may cancel a paid order with a full refund, 0 to 10080. Left out, the saved value stays.
 	CustomerCancellationCutoffMinutes *int64 `json:"customer_cancellation_cutoff_minutes,omitempty"`
 	// DeliveryAfterBufferMinutes: Minutes each scheduled delivery blocks after its window, 0 to 1440. Left out, the saved value stays.

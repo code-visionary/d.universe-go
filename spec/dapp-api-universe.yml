@@ -2005,7 +2005,7 @@ components:
       additionalProperties: false
       properties:
         booking_after_buffer_minutes:
-          description: Minutes each booking blocks after its end, 0 to 1440, unless its unit sets its own. It took over the cleanup gap.
+          description: Minutes each booking blocks after its end, 0 to 1440, unless its unit sets its own.
           format: int64
           type: integer
         booking_before_buffer_minutes:
@@ -2018,10 +2018,6 @@ components:
             - hub
             - agendas
           type: string
-        booking_cleanup_gap_minutes:
-          description: "Deprecated: the same as booking_after_buffer_minutes, which took it over (ADR 0046)."
-          format: int64
-          type: integer
         booking_slot_capacity:
           format: int64
           type: integer
@@ -2088,7 +2084,6 @@ components:
         - booking_slot_capacity
         - customer_cancellation_cutoff_minutes
         - scheduled_delivery_lead_time_minutes
-        - booking_cleanup_gap_minutes
         - booking_before_buffer_minutes
         - booking_after_buffer_minutes
         - delivery_before_buffer_minutes
@@ -2286,6 +2281,36 @@ components:
         - end_local_time
         - metadata
       type: object
+    AdminHubStatementCommissionBasis:
+      additionalProperties: false
+      properties:
+        commission_bps:
+          description: Applied platform commission rate in basis points (e.g. 990 = 9.9%).
+          format: int64
+          type: integer
+        commission_source:
+          description: "Rule that determined the platform commission: hub_override (explicit manual hub_finance_account.commission_bps), plan_included (0% within plan allowance), or plan_starter_excess (9.9% Starter excess-order commission above 15 × active hubs)."
+          enum:
+            - hub_override
+            - plan_included
+            - plan_starter_excess
+          type: string
+        orders_in_month:
+          description: Completed orders in the America/Sao_Paulo calendar month (including this order) when evaluated against a Starter allowance.
+          format: int64
+          type: integer
+        orders_included:
+          description: Pooled monthly included orders allowance (15 × max(1, active_hubs), or custom override) when evaluated.
+          format: int64
+          type: integer
+        plan_code:
+          description: Organization plan code active when the sale was captured.
+          type: string
+      required:
+        - commission_source
+        - commission_bps
+        - plan_code
+      type: object
     AdminHubStatementLine:
       additionalProperties: false
       properties:
@@ -2294,6 +2319,9 @@ components:
           type: string
         commission:
           $ref: "#/components/schemas/Money"
+        commission_basis:
+          $ref: "#/components/schemas/AdminHubStatementCommissionBasis"
+          description: Applied plan rule and commission basis recorded on sale_captured postings (ADR 0071). Absent on non-sale postings and historical rows without metadata.
         created_at:
           format: date-time
           type: string
@@ -5242,9 +5270,9 @@ components:
         - HUB_SETTINGS_DUPLICATE_METHOD
         - HUB_SETTINGS_EXCEPTION_CONFLICT
         - HUB_SETTINGS_EXCEPTION_NOT_FOUND
+        - HUB_SETTINGS_INVALID_BUFFER
         - HUB_SETTINGS_INVALID_CANCELLATION_CUTOFF
         - HUB_SETTINGS_INVALID_CAPACITY_SOURCE
-        - HUB_SETTINGS_INVALID_CLEANUP_GAP
         - HUB_SETTINGS_INVALID_DAY_OF_WEEK
         - HUB_SETTINGS_INVALID_KIND
         - HUB_SETTINGS_INVALID_LOCAL_DATE
@@ -5522,9 +5550,9 @@ components:
         HUB_SETTINGS_DUPLICATE_METHOD: 409
         HUB_SETTINGS_EXCEPTION_CONFLICT: 409
         HUB_SETTINGS_EXCEPTION_NOT_FOUND: 404
+        HUB_SETTINGS_INVALID_BUFFER: 400
         HUB_SETTINGS_INVALID_CANCELLATION_CUTOFF: 400
         HUB_SETTINGS_INVALID_CAPACITY_SOURCE: 400
-        HUB_SETTINGS_INVALID_CLEANUP_GAP: 400
         HUB_SETTINGS_INVALID_DAY_OF_WEEK: 400
         HUB_SETTINGS_INVALID_KIND: 400
         HUB_SETTINGS_INVALID_LOCAL_DATE: 400
@@ -9124,10 +9152,6 @@ components:
             - hub
             - agendas
           type: string
-        booking_cleanup_gap_minutes:
-          description: "Deprecated: sets booking_after_buffer_minutes when that is left out. Left out, the saved value stays."
-          format: int64
-          type: integer
         booking_slot_capacity:
           format: int64
           type: integer
