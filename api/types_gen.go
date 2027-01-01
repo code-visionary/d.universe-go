@@ -614,10 +614,12 @@ type AdminHub struct {
 	// GoLiveRequest: The hub's latest go-live request (ADR 0033), on reads. Left out when it has none.
 	GoLiveRequest *AdminHubGoLiveRequest `json:"go_live_request,omitempty"`
 	ID            string                 `json:"id"`
-	Manager       *UserSummary           `json:"manager,omitempty"`
-	ManagerID     string                 `json:"manager_id"`
-	Metadata      Metadata               `json:"metadata"`
-	Name          string                 `json:"name"`
+	// Manager: Deprecated (ADR 0072): always omitted. Use hub_personnel and organization members instead.
+	Manager *UserSummary `json:"manager,omitempty"`
+	// ManagerID: Deprecated (ADR 0072): always empty. Use hub_personnel (role=manager) and organization members (role=org_admin) instead.
+	ManagerID string   `json:"manager_id"`
+	Metadata  Metadata `json:"metadata"`
+	Name      string   `json:"name"`
 	// OrganizationID: Owning organization of this hub (ADR 0059, ADR 0070).
 	OrganizationID string `json:"organization_id"`
 	Phone          string `json:"phone"`
