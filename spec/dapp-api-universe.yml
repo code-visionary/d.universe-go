@@ -2281,6 +2281,36 @@ components:
         - end_local_time
         - metadata
       type: object
+    AdminHubStatementCommissionBasis:
+      additionalProperties: false
+      properties:
+        commission_bps:
+          description: Applied platform commission rate in basis points (e.g. 990 = 9.9%).
+          format: int64
+          type: integer
+        commission_source:
+          description: "Rule that determined the platform commission: hub_override (explicit manual hub_finance_account.commission_bps), plan_included (0% within plan allowance), or plan_starter_excess (9.9% Starter excess-order commission above 15 × active hubs)."
+          enum:
+            - hub_override
+            - plan_included
+            - plan_starter_excess
+          type: string
+        orders_in_month:
+          description: Completed orders in the America/Sao_Paulo calendar month (including this order) when evaluated against a Starter allowance.
+          format: int64
+          type: integer
+        orders_included:
+          description: Pooled monthly included orders allowance (15 × max(1, active_hubs), or custom override) when evaluated.
+          format: int64
+          type: integer
+        plan_code:
+          description: Organization plan code active when the sale was captured.
+          type: string
+      required:
+        - commission_source
+        - commission_bps
+        - plan_code
+      type: object
     AdminHubStatementLine:
       additionalProperties: false
       properties:
@@ -2289,6 +2319,9 @@ components:
           type: string
         commission:
           $ref: "#/components/schemas/Money"
+        commission_basis:
+          $ref: "#/components/schemas/AdminHubStatementCommissionBasis"
+          description: Applied plan rule and commission basis recorded on sale_captured postings (ADR 0071). Absent on non-sale postings and historical rows without metadata.
         created_at:
           format: date-time
           type: string
